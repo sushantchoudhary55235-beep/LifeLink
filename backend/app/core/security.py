@@ -1,0 +1,140 @@
+"""Password hashing and JWT utilities for LifeLink authentication.
+
+Uses passlib/bcrypt for password hashing and python-jose for RS256 JWTs.
+The RSA key pair is generated at startup when neither key is configured.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import UTC, datetime, timedelta
+from typing import TypedDict
+from uuid import UUID
+
+from jose import JWTError, jwt
+from passlib.context import CryptContext
+
+from app.core.config import settings
+
+logger = logging.getLogger(__name__)
+
+pwd_context = CryptContext(
+    schemes=["bcrypt"],
+    deprecated=["auto"],
+    bcrypt__rounds=settings.BCRYPT_ROUNDS,
+)
+
+
+class TokenPayload(TypedDict):
+    sub: str
+    role: str
+    exp: int
+    iat: int
+    jti: str
+
+
+def _ensure_key_pair() -> None:
+    """Generate an RSA key pair if neither private nor public key is configured.
+
+    This only runs in development / when no keys are supplied via settings.
+    In production, both keys should be provided through environment variables.
+    """
+    if settings.JWT_PRIVATE_KEY and settings.JWT_PUBLIC_KEY:
+        return
+
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.hazmat.primitives.serialization import (
+        Encoding,
+        NoEncryption,
+        PrivateFormat,
+        PublicFormat,
+    )
+
+    private_key = rsa.generate_private_key(65537, 2048)
+    public_key = private_key.public_key()
+
+    settings.JWT_PRIVATE_KEY = (
+        private_key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()).decode()
+    )
+    settings.JWT_PUBLIC_KEY = (
+        public_key.public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo).decode()
+    )
+
+    logger.warning(
+        "Generated ephemeral RSA key pair for RS256 signing. "
+        "Set JWT_PRIVATE_KEY and JWT_PUBLIC_KEY for production use."
+    )
+
+
+def create_access_token(
+    subject: str,
+    role: str,
+    expires_delta: timedelta | None = None,
+) -> str:
+    """Create an RS256 JWT access token for the given user identifier and role."""
+    _ensure_key_pair()
+
+    now = datetime.now(UTC)
+    expire = now + (expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES))
+    import uuid as _uuid
+
+    payload: TokenPayload = {
+        "sub": subject,
+        "role": role,
+        "exp": int(expire.timestamp()),
+        "iat": int(now.timestamp()),
+        "jti": str(_uuid.uuid4()),
+    }
+    return jwt.encode(payload, settings.JWT_PRIVATE_KEY, algorithm=settings.JWT_ALGORITHM)
+
+
+def create_refresh_token(subject: str) -> str:
+    """Create an RS256 JWT refresh token scoped to the user identifier only."""
+    _ensure_key_pair()
+
+    now = datetime.now(UTC)
+    expire = now + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
+    import uuid as _uuid
+
+    payload: TokenPayload = {
+        "sub": subject,
+        "role": "refresh",
+        "exp": int(expire.timestamp()),
+        "iat": int(now.timestamp()),
+        "jti": str(_uuid.uuid4()),
+    }
+    return jwt.encode(payload, settings.JWT_PRIVATE_KEY, algorithm=settings.JWT_ALGORITHM)
+
+
+def verify_token(token: str, expected_role: str | None = None) -> TokenPayload | None:
+    """Verify an RS256 JWT and optionally assert its role claim.
+
+    Returns the decoded payload or None when the token is invalid or expired.
+    """
+    _ensure_key_pair()
+    try:
+        payload = jwt.decode(
+            token,
+            settings.JWT_PUBLIC_KEY,
+            algorithms=[settings.JWT_ALGORITHM],
+        )
+    except JWTError:
+        return None
+
+    if not isinstance(payload.get("sub"), str) or not payload.get("sub"):
+        return None
+
+    if expected_role is not None and payload.get("role") != expected_role:
+        return None
+
+    return payload  # type: ignore[return-value]
+
+
+def hash_password(password: str) -> str:
+    """Hash a password using bcrypt via passlib."""
+    return pwd_context.hash(password)
+
+
+def verify_password(plain_password: str, hashed_password: str) -> bool:
+    """Verify a plain password against a bcrypt hash."""
+    return pwd_context.verify(plain_password, hashed_password)

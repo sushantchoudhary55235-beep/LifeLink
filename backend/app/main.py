@@ -15,6 +15,7 @@ from app.api.v1 import ambulances
 from app.api.v1 import hospitals
 from app.api.v1 import emergency_requests
 from app.api.v1 import dispatches
+from app.api.v1 import websocket
 
 
 @asynccontextmanager
@@ -48,6 +49,7 @@ app.include_router(ambulances.router, prefix="/api/v1", tags=["ambulances"])
 app.include_router(hospitals.router, prefix="/api/v1", tags=["hospitals"])
 app.include_router(emergency_requests.router, prefix="/api/v1", tags=["emergency-requests"])
 app.include_router(dispatches.router, prefix="/api/v1", tags=["dispatches"])
+app.include_router(websocket.router, tags=["websocket"])
 
 
 @app.get("/health", tags=["health"])

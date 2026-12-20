@@ -37,3 +37,60 @@ export interface RegisterData {
   role: UserRole
   hospital_id?: string
 }
+
+export type AmbulanceStatus =
+  | "available"
+  | "assigned"
+  | "enroute_scene"
+  | "on_scene"
+  | "transporting"
+  | "at_hospital"
+  | "returning"
+  | "maintenance"
+  | "out_of_service"
+
+export interface Ambulance {
+  id: string
+  vehicle_id: string
+  plate: string
+  call_sign: string
+  base_station?: string
+  status: AmbulanceStatus
+  location_lng?: number
+  location_lat?: number
+  location_updated_at?: string
+  capabilities: string[]
+  gps_device_id?: string
+  max_crew: number
+  last_maintenance_at?: string
+  next_maintenance_at?: string
+  is_active: boolean
+  notes?: string
+  created_by?: string
+  created_at: string
+  updated_at: string
+}
+
+export interface RequestResponse {
+  id: string
+  priority: string
+  status: string
+  location_lng: number
+  location_lat: number
+  address_text?: string
+  patient_age?: number
+  patient_sex?: string
+  chief_complaint?: string
+  symptoms?: string[]
+  is_dead_unresponsive: boolean
+  triage_score?: number
+  triage_factors?: Record<string, unknown>
+  requester_id?: string
+  created_by?: string
+  created_at: string
+  updated_at: string
+  cancelled_at?: string
+  cancelled_by?: string
+  cancellation_reason?: string
+  cancellation_note?: string
+}

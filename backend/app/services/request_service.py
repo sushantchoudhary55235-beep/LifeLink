@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import DuplicateRequestError, InvalidStateTransitionError, NotFoundError
 from app.models import EmergencyRequest
 from app.models.enums import CancellationReason, RequestPriority, RequestStatus
+from app.services.audit_service import get_latest_audit_hash, log_audit_event
 
 logger = logging.getLogger(__name__)
 
@@ -104,6 +105,16 @@ async def create_request(
         request.location_lat,
         request.location_lng,
     )
+
+    # Audit trail entry (no previous hash for a newly created resource)
+    await log_audit_event(
+        session,
+        action="INSERT",
+        resource_type="emergency_requests",
+        resource_id=request.id,
+        actor_id=actor_id,
+    )
+
     return request
 
 
@@ -159,6 +170,18 @@ async def update_request(
 
     await session.commit()
     await session.refresh(request)
+
+    # Audit trail entry with hash-chain linking
+    previous = await get_latest_audit_hash(session, "emergency_requests", request_id)
+    await log_audit_event(
+        session,
+        action="UPDATE",
+        resource_type="emergency_requests",
+        resource_id=request_id,
+        actor_id=actor_id,
+        previous_hash=previous,
+    )
+
     return request
 
 
@@ -181,6 +204,18 @@ async def transition_request(
     request.status = next_status
     await session.commit()
     await session.refresh(request)
+
+    # Audit trail entry with hash-chain linking
+    previous = await get_latest_audit_hash(session, "emergency_requests", request_id)
+    await log_audit_event(
+        session,
+        action="UPDATE",
+        resource_type="emergency_requests",
+        resource_id=request_id,
+        actor_id=actor_id,
+        previous_hash=previous,
+    )
+
     return request
 
 

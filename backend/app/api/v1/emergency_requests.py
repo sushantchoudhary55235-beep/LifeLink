@@ -11,11 +11,11 @@ immutable audit_logs table (hash-chain integrity verified by DB triggers).
 from __future__ import annotations
 
 import logging
-from datetime import UTC
+from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,6 +31,7 @@ from app.schemas.emergency_request import (
     RequestResponse,
     RequestUpdate,
 )
+from app.services.audit_service import get_latest_audit_hash, log_audit_event
 from app.services.request_service import (
     can_cancel,
     create_request,
@@ -141,13 +142,17 @@ async def create_emergency_request(
     body: RequestCreate,
     session: AsyncSession = Depends(get_db),
     actor: tuple[UUID | None, str | None] = Depends(_optional_user),
+    idempotency_key: UUID | None = Header(default=None, description="Client-generated key for safe retry"),
 ) -> RequestResponse:
     """Submit a new emergency request from a citizen or authenticated user.
 
     Returns the created request. Duplicate submissions with the same
-    ``idempotency_key`` receive HTTP 409 with the existing request body.
+    ``idempotency_key`` (from body or ``Idempotency-Key`` header) receive
+    HTTP 409 with the existing request body.
     """
     actor_id, actor_role = actor
+    # Header takes precedence over body field
+    effective_key = idempotency_key or body.idempotency_key
     try:
         request = await create_request(
             session,
@@ -161,7 +166,7 @@ async def create_emergency_request(
             symptoms=body.symptoms,
             is_dead_unresponsive=body.is_dead_unresponsive,
             requester_id=body.requester_id,
-            idempotency_key=body.idempotency_key,
+            idempotency_key=effective_key,
             actor_id=actor_id,
         )
     except DuplicateRequestError as exc:
@@ -175,6 +180,17 @@ async def create_emergency_request(
         request.id,
         request.priority,
     )
+
+    # Audit trail entry (no previous hash for a newly created resource)
+    await log_audit_event(
+        session,
+        action="INSERT",
+        resource_type="emergency_requests",
+        resource_id=request.id,
+        actor_id=actor_id,
+        actor_role=actor_role,
+    )
+
     return _to_response(request)
 
 
@@ -262,6 +278,18 @@ async def update_emergency_request(
             detail=exc.detail,
         ) from exc
 
+    # Audit trail entry with hash-chain linking
+    previous = await get_latest_audit_hash(session, "emergency_requests", request_id)
+    await log_audit_event(
+        session,
+        action="UPDATE",
+        resource_type="emergency_requests",
+        resource_id=request_id,
+        actor_id=actor_id,
+        actor_role=actor_role,
+        previous_hash=previous,
+    )
+
     return _to_response(request)
 
 
@@ -306,3 +334,15 @@ async def cancel_emergency_request(
     request.cancelled_at = datetime.now(UTC)
     request.cancelled_by = actor_id
     await session.commit()
+
+    # Audit trail entry with hash-chain linking
+    previous = await get_latest_audit_hash(session, "emergency_requests", request_id)
+    await log_audit_event(
+        session,
+        action="DELETE",
+        resource_type="emergency_requests",
+        resource_id=request_id,
+        actor_id=actor_id,
+        actor_role=actor_role,
+        previous_hash=previous,
+    )

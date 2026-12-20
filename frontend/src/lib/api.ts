@@ -47,4 +47,15 @@ export const ROUTES = {
   HOSPITALS: "/api/v1/hospitals",
   EMERGENCY_REQUESTS: "/api/v1/emergency-requests",
   DISPATCHES: "/api/v1/dispatches",
+  WS_STATUS: "/ws/status",
 } as const
+
+export interface AmbulancePayload {
+  id: string
+  vehicle_id: string
+  call_sign: string
+  status: string
+  location_lng: number
+  location_lat: number
+  location_updated_at: string
+}

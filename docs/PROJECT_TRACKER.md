@@ -91,10 +91,10 @@
 | 4.4 | WebSocket server + connection manager | Primary | ⬜ NOT STARTED | - | - | Phase 3, Redis | backend/app/services/websocket_manager.py |
 | 4.5 | Real-time queue subscription (dispatcher) | Primary | ⬜ NOT STARTED | - | - | 4.4 | Channel: requests |
 | 4.6 | Duplicate detection logic | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | 4.2 | backend/app/services/request_service.py |
-| 4.7 | Audit logging on all mutations | Primary | ⬜ NOT STARTED | - | - | Phase 3 | audit_logs table |
+| 4.7 | Audit logging on all mutations | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | Phase 3 | audit_logs table, audit_service.py |
 | 4.8 | Integration tests (full flow) | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | 4.2-4.7 | backend/tests/test_emergency_requests.py |
 | 4.9 | Frontend: citizen request form (/emergency) | Primary | ⬜ NOT STARTED | - | - | 4.2 | frontend/app/emergency/page.tsx |
-| 4.10 | Frontend: dispatcher queue view (/dispatch/queue) | Primary | ⬜ NOT STARTED | - | - | 4.2, 4.5 | frontend/app/dispatch/queue/page.tsx |
+| 4.10 | Frontend: dispatcher queue view (/dispatch/queue) | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | 4.2, 4.5 | frontend/app/dispatch/page.tsx |
 
 **Phase Gate:** Citizen submits → appears in dispatcher queue in real-time → User approval for Phase 5
 
@@ -104,12 +104,12 @@
 
 | Task ID | Task | Owner | Status | Started | Completed | Dependencies | Notes |
 |---------|------|-------|--------|---------|-----------|--------------|-------|
-| 5.1 | Ambulance CRUD API (admin) | Primary | ⬜ NOT STARTED | - | - | Phase 2 | backend/app/api/v1/ambulances.py |
-| 5.2 | Simulated GPS generator (background task) | Primary | ⬜ NOT STARTED | - | - | Phase 2 | backend/app/services/gps_simulator.py |
-| 5.3 | WebSocket: ambulance position broadcasts | Primary | ⬜ NOT STARTED | - | - | 4.4, 5.2 | Channel: ambulances |
-| 5.4 | Status transition API + validation | Primary | ⬜ NOT STARTED | - | - | Phase 2 | State machine |
+| 5.1 | Ambulance CRUD API (admin) | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | Phase 2 | backend/app/api/v1/ambulances.py |
+| 5.2 | Simulated GPS generator (background task) | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | Phase 2 | backend/app/services/gps_simulator.py |
+| 5.3 | WebSocket: ambulance position broadcasts | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | 4.4, 5.2 | Channel: ambulances, /ws endpoint |
+| 5.4 | Status transition API + validation | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | Phase 2 | AMBULANCE_TRANSITIONS in ambulances.py |
 | 5.5 | Crew assignment API | Primary | ⬜ NOT STARTED | - | - | Phase 2, 3 | backend/app/api/v1/ambulances.py |
-| 5.6 | Map layer: ambulance markers with status | Primary | ⬜ NOT STARTED | - | - | Frontend map | frontend/components/map/AmbulanceLayer.tsx |
+| 5.6 | Map layer: ambulance markers with status | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | Frontend map | frontend/components/AmbulanceMap.tsx |
 | 5.7 | Coverage heatmap (historical) | Primary | ⬜ NOT STARTED | - | - | 5.2 data | Phase 14 stretch |
 
 **Phase Gate:** Ambulances move on map, status transitions work, dispatcher sees live positions → User approval for Phase 6
