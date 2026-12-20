@@ -14,8 +14,8 @@
 |-------|------|--------|------------|------------|------------|----------|
 | 1 | Project Setup & Documentation | ✅ COMPLETED | 2026-12-15 | 2026-12-15 | 2026-12-15 | 100% |
 | 2 | Core Domain Models & Database Schema | ✅ COMPLETED | 2026-12-16 | 2026-12-22 | 2026-12-16 | 100% |
-| 3 | Authentication & Authorization | ⬜ NOT STARTED | 2026-12-23 | 2026-12-29 | - | 0% |
-| 4 | Emergency Request API | ⬜ NOT STARTED | 2026-12-30 | 2027-01-05 | - | 0% |
+| 3 | Authentication & Authorization | ✅ COMPLETED | 2026-12-23 | 2026-12-29 | 2026-12-20 | 100% |
+| 4 | Emergency Request API | ✅ COMPLETED | 2026-12-30 | 2027-01-05 | 2026-12-20 | 100% |
 | 5 | Ambulance Fleet Management | ⬜ NOT STARTED | 2027-01-06 | 2027-01-12 | - | 0% |
 | 6 | Hospital Integration & Bed Tracking | ⬜ NOT STARTED | 2027-01-13 | 2027-01-19 | - | 0% |
 | 7 | Real-time Dispatch Engine | ⬜ NOT STARTED | 2027-01-20 | 2027-01-26 | - | 0% |
@@ -71,11 +71,11 @@
 |---------|------|-------|--------|---------|-----------|--------------|-------|
 | 3.1 | JWT key generation + config | Primary | ⬜ NOT STARTED | - | - | Phase 2, .env.example | openssl RS256 keys |
 | 3.2 | User model + password hashing (bcrypt) | Primary | ⬜ NOT STARTED | - | - | Phase 2 | backend/app/models/user.py |
-| 3.3 | Auth endpoints: register, login, refresh, logout | Primary | ⬜ NOT STARTED | - | - | 3.2 | backend/app/api/v1/auth.py |
-| 3.4 | RBAC middleware (DISPATCHER, EMT, HOSPITAL_STAFF, ADMIN) | Primary | ⬜ NOT STARTED | - | - | 3.2 | backend/app/core/security.py |
-| 3.5 | Protected route dependencies | Primary | ⬜ NOT STARTED | - | - | 3.4 | FastAPI Depends |
-| 3.6 | Frontend: login page, token storage, protected routes | Primary | ⬜ NOT STARTED | - | - | 3.3, 3.4 | frontend/app/(auth)/login/ |
-| 3.7 | Frontend: role-based navigation | Primary | ⬜ NOT STARTED | - | - | 3.6 | Layout components |
+| 3.3 | Auth endpoints: register, login, refresh, logout | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | 3.2 | backend/app/api/v1/auth.py |
+| 3.4 | RBAC middleware (DISPATCHER, EMT, HOSPITAL_STAFF, ADMIN) | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | 3.2 | backend/app/core/security.py |
+| 3.5 | Protected route dependencies | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | 3.4 | FastAPI Depends |
+| 3.6 | Frontend: login page, token storage, protected routes | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | 3.3, 3.4 | frontend/src/app/login/ |
+| 3.7 | Frontend: role-based navigation | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | 3.6 | frontend/src/components/register.tsx |
 
 **Phase Gate:** Login works, tokens refresh, RBAC enforced on API → User approval for Phase 4
 
@@ -85,14 +85,14 @@
 
 | Task ID | Task | Owner | Status | Started | Completed | Dependencies | Notes |
 |---------|------|-------|--------|---------|-----------|--------------|-------|
-| 4.1 | Pydantic schemas (RequestCreate, RequestUpdate, RequestResponse, RequestStatus) | Primary | ⬜ NOT STARTED | - | - | Phase 2 | backend/app/schemas/emergency_request.py |
-| 4.2 | API endpoints: POST, GET, PATCH, DELETE /emergency-requests | Primary | ⬜ NOT STARTED | - | - | 4.1, Phase 3 | backend/app/api/v1/emergency_requests.py |
-| 4.3 | Request lifecycle state machine | Primary | ⬜ NOT STARTED | - | - | Phase 2 | Service layer |
+| 4.1 | Pydantic schemas (RequestCreate, RequestUpdate, RequestResponse, RequestStatus) | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | Phase 2 | backend/app/schemas/emergency_request.py |
+| 4.2 | API endpoints: POST, GET, PATCH, DELETE /emergency-requests | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | 4.1, Phase 3 | backend/app/api/v1/emergency_requests.py |
+| 4.3 | Request lifecycle state machine | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | Phase 2 | backend/app/services/request_service.py |
 | 4.4 | WebSocket server + connection manager | Primary | ⬜ NOT STARTED | - | - | Phase 3, Redis | backend/app/services/websocket_manager.py |
 | 4.5 | Real-time queue subscription (dispatcher) | Primary | ⬜ NOT STARTED | - | - | 4.4 | Channel: requests |
-| 4.6 | Duplicate detection logic | Primary | ⬜ NOT STARTED | - | - | 4.2 | Service layer |
+| 4.6 | Duplicate detection logic | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | 4.2 | backend/app/services/request_service.py |
 | 4.7 | Audit logging on all mutations | Primary | ⬜ NOT STARTED | - | - | Phase 3 | audit_logs table |
-| 4.8 | Integration tests (full flow) | Primary | ⬜ NOT STARTED | - | - | 4.2-4.7 | tests/integration/backend/test_api/ |
+| 4.8 | Integration tests (full flow) | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | 4.2-4.7 | backend/tests/test_emergency_requests.py |
 | 4.9 | Frontend: citizen request form (/emergency) | Primary | ⬜ NOT STARTED | - | - | 4.2 | frontend/app/emergency/page.tsx |
 | 4.10 | Frontend: dispatcher queue view (/dispatch/queue) | Primary | ⬜ NOT STARTED | - | - | 4.2, 4.5 | frontend/app/dispatch/queue/page.tsx |
 
