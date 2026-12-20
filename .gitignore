@@ -1,0 +1,274 @@
+# LifeLink (SIREN) - Git Ignore Rules
+# Generated for Python, Node.js, Environment, IDE, and Generated Artifacts
+
+# =============================================================================
+# ENVIRONMENT & SECRETS (NEVER COMMIT)
+# =============================================================================
+.env
+.env.local
+.env.*.local
+.env.production
+.env.staging
+.env.development
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+secrets/
+credentials/
+*.env.backup
+
+# =============================================================================
+# PYTHON
+# =============================================================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+# Python virtualenv lib (only in backend)
+backend/lib/
+backend/lib64/
+parts/
+sdist/
+var/
+wheels/
+pip-wheel-metadata/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual environments
+venv/
+env/
+ENV/
+.env.venv
+.virtualenv
+pipenv/
+poetry/
+.venv/
+
+# Testing & Coverage
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.pytest_cache/
+.hypothesis/
+.tox/
+.mypy_cache/
+.dmypy.json
+dmypy.json
+.pyre/
+.ruff_cache/
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb.checkpoints
+
+# Profiling
+*.prof
+*.pstats
+
+# =============================================================================
+# NODE.JS / FRONTEND
+# =============================================================================
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Build outputs
+.next/
+out/
+build/
+dist/
+*.local
+
+# Environment files (already covered above but explicit)
+.env*.local
+
+# Testing
+coverage/
+.nyc_output/
+
+# TypeScript
+*.tsbuildinfo
+
+# Package managers
+.pnp
+.pnp.js
+
+# =============================================================================
+# DATABASE & MIGRATIONS
+# =============================================================================
+# Alembic
+backend/alembic/versions/*.pyc
+backend/alembic/versions/__pycache__/
+
+# SQLite (dev only - never commit production data)
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+
+# Seeds (only commit template seeds, not generated data)
+database/seeds/*.json
+!database/seeds/template-*.json
+
+# =============================================================================
+# IDE & EDITORS
+# =============================================================================
+# VS Code
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json
+
+# JetBrains
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# Vim/Neovim
+*.swp
+*.swo
+*~
+.vimrc.local
+
+# Emacs
+*~
+\#*#
+.elisp
+*.elc
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# =============================================================================
+# DOCKER & CONTAINERS
+# =============================================================================
+.docker/
+docker-compose.override.yml
+docker-compose.local.yml
+*.dockerfile.local
+
+# =============================================================================
+# LOGS & TEMP FILES
+# =============================================================================
+*.log
+logs/
+*.tmp
+*.temp
+tmp/
+temp/
+*.bak
+*.backup
+
+# =============================================================================
+# GENERATED ARTIFACTS
+# =============================================================================
+# Documentation builds
+docs/_build/
+docs/.vitepress/dist/
+site/
+
+# Generated code
+generated/
+codegen/
+*.generated.ts
+*.generated.py
+
+# Protobuf
+*.pb.go
+*.pb.py
+
+# GraphQL
+graphql/schema.graphql
+
+# =============================================================================
+# TEST ARTIFACTS (KEEP SOURCE, IGNORE OUTPUTS)
+# =============================================================================
+test-results/
+playwright-report/
+cypress/videos/
+cypress/screenshots/
+cypress/downloads/
+
+# =============================================================================
+# PRESENTATION & EXPORTS
+# =============================================================================
+presentation/*.pdf
+presentation/*.pptx
+presentation/*.key
+presentation/exports/
+presentation/recordings/
+
+# =============================================================================
+# OS & MISC
+# =============================================================================
+*.swp
+*.swo
+*~
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# =============================================================================
+# PROJECT-SPECIFIC (ADD AS NEEDED)
+# =============================================================================
+# Local development overrides
+.local/
+.devcontainer/local/
+
+# Backup directories
+backups/
+*.dump
+
+# Large data files (use Git LFS if needed)
+*.csv
+*.parquet
+*.arrow
+data/
+!data/.gitkeep
+
+# =============================================================================
+# EXPLICIT ALLOWS (OVERRIDE IGNORES)
+# =============================================================================
+# Keep these files even if they match patterns above
+!.gitignore
+!.gitattributes
+!.github/
+!.vscode/settings.json
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json
+!database/seeds/template-*.json
+!data/.gitkeep
