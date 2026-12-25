@@ -6,18 +6,18 @@ router = APIRouter()
 
 
 @router.get("/health")
-async def health_check():
+async def health_check() -> dict[str, str]:
     """Return service health status."""
     return {"status": "ok"}
 
 
 @router.get("/health/live")
-async def liveness():
+async def liveness() -> dict[str, str]:
     """Liveness probe."""
     return {"status": "alive"}
 
 
 @router.get("/health/ready")
-async def readiness():
+async def readiness() -> dict[str, str]:
     """Readiness probe."""
     return {"status": "ready"}

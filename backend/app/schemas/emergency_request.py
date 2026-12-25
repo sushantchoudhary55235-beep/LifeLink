@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, Field, ValidationError, model_validator
+from pydantic import BaseModel, Field
 
 from app.models.enums import CancellationReason, RequestPriority, RequestStatus
 
@@ -106,9 +106,8 @@ class RequestResponse(BaseModel):
     triage_score: float | None
     triage_factors: dict[str, object] | None
     requester_id: UUID | None
-    created_by: UUID | None
     created_at: datetime
-    updated_at: datetime
+    updated_at: datetime | None
     cancelled_at: datetime | None
     cancelled_by: UUID | None
     cancellation_reason: CancellationReason | None

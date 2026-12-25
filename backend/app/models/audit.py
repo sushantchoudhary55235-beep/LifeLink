@@ -1,11 +1,12 @@
 """Audit log and notification models."""
+
 from __future__ import annotations
 
 import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, String, Text, func
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, Enum, ForeignKey, Index, String, Text, func
 from sqlalchemy.dialects.postgresql import INET, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -113,8 +114,14 @@ class Notification(Base):
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
     )
-    type: Mapped[NotificationType] = mapped_column(nullable=False)
-    channel: Mapped[NotificationChannel] = mapped_column(nullable=False)
+    type: Mapped[NotificationType] = mapped_column(
+        Enum(NotificationType, values_callable=lambda x: [e.value for e in x]),
+        nullable=False,
+    )
+    channel: Mapped[NotificationChannel] = mapped_column(
+        Enum(NotificationChannel, values_callable=lambda x: [e.value for e in x]),
+        nullable=False,
+    )
     priority: Mapped[str] = mapped_column(
         String(10),
         default="info",
@@ -124,6 +131,7 @@ class Notification(Base):
     body: Mapped[str | None] = mapped_column(Text, nullable=True)
     payload: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     status: Mapped[NotificationStatus] = mapped_column(
+        Enum(NotificationStatus, values_callable=lambda x: [e.value for e in x]),
         default=NotificationStatus.PENDING,
         nullable=False,
     )
@@ -140,6 +148,11 @@ class Notification(Base):
         nullable=True,
     )
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    retry_count: Mapped[int] = mapped_column(
+        default=0,
+        nullable=False,
+        comment="Number of delivery retry attempts",
+    )
     idempotency_key: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         unique=True,
@@ -163,6 +176,7 @@ class Notification(Base):
         Index("idx_notifications_recipient_status", "recipient_id", "status"),
         Index("idx_notifications_created_at", "created_at"),
         Index("idx_notifications_type_priority", "type", "priority"),
+        CheckConstraint("retry_count >= 0 AND retry_count <= 5", name="ck_notifications_retry_count"),
     )
 
     def __repr__(self) -> str:

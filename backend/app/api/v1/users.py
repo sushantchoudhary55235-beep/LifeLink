@@ -16,7 +16,7 @@ router = APIRouter()
     response_model=UserResponse,
     tags=["users"],
 )
-async def get_current_user(current_user: User = Depends(get_current_user)) -> User:
+async def read_current_user(current_user: User = Depends(get_current_user)) -> User:
     """Return the authenticated user's profile.
 
     Sensitive fields such as password_hash, mfa_secret, email_hash, and

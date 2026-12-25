@@ -20,6 +20,7 @@ dependencies = [
     "httpx>=0.26.0",
     "structlog>=24.1.0",
     "python-json-logger>=2.0.7",
+    "geoalchemy2>=0.14.0",
 ]
 
 [project.optional-dependencies]
@@ -75,6 +76,8 @@ disable_error_code = "name-defined"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_test_loop_scope = "session"
+asyncio_default_fixture_loop_scope = "session"
 testpaths = ["tests"]
 python_files = "test_*.py"
 python_classes = "Test*"

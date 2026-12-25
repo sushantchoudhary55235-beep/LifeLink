@@ -16,60 +16,75 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # Create pg_partman extension for audit log partitioning
-    op.execute("CREATE EXTENSION IF NOT EXISTS pg_partman;")
+    # Create pg_partman extension for audit log partitioning.
+    # Supabase installs extensions into the schema given here, so the schema
+    # must exist first and all partman calls are schema-qualified.
+    op.execute("CREATE SCHEMA IF NOT EXISTS partman;")
+    op.execute("CREATE EXTENSION IF NOT EXISTS pg_partman WITH SCHEMA partman;")
 
-    # audit_logs table (partitioned by range on created_at)
+    # Ensure the grant target role exists (harmless if already present)
+    op.execute("""
+        DO $$
+        BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lifelink_app') THEN
+                CREATE ROLE lifelink_app LOGIN;
+            END IF;
+        END $$;
+    """)
+
+    # audit_logs table (partitioned by range on timestamp, matches AuditLog model)
     op.create_table(
         "audit_logs",
-        sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False, server_default=sa.text("gen_random_uuid()")),
-        sa.Column("table_name", sa.String(100), nullable=False),
-        sa.Column("record_id", postgresql.UUID(as_uuid=True), nullable=False),
-        sa.Column("operation", sa.Enum("INSERT", "UPDATE", "DELETE", name="audit_operation"), nullable=False),
-        sa.Column("changed_fields", postgresql.JSONB(), nullable=False, server_default="[]"),
-        sa.Column("old_values", postgresql.JSONB(), nullable=False, server_default="{}"),
-        sa.Column("new_values", postgresql.JSONB(), nullable=False, server_default="{}"),
-        sa.Column("user_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True),
-        sa.Column("session_id", postgresql.UUID(as_uuid=True), nullable=True),
+        sa.Column("id", sa.BigInteger(), sa.Identity(always=True), primary_key=True, comment="Global sequential ID for hash-chain ordering"),
+        sa.Column("event_id", postgresql.UUID(as_uuid=True), nullable=False, server_default=sa.text("gen_random_uuid()")),
+        sa.Column("timestamp", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.Column("actor_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True),
+        sa.Column("actor_role", sa.Enum("DISPATCHER", "EMT", "HOSPITAL_STAFF", "ADMIN", "SYSTEM", name="user_role", create_type=False), nullable=True, comment="Captured at event time (denormalized)"),
+        sa.Column("action", sa.String(100), nullable=False),
+        sa.Column("resource_type", sa.String(50), nullable=False),
+        sa.Column("resource_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("payload_hash", sa.String(64), nullable=False, comment="SHA-256 of redacted payload"),
+        sa.Column("payload", postgresql.JSONB(), nullable=True),
+        sa.Column("previous_hash", sa.String(64), nullable=True, comment="Hash chain for integrity"),
         sa.Column("ip_address", postgresql.INET(), nullable=True),
         sa.Column("user_agent", sa.Text(), nullable=True),
         sa.Column("correlation_id", postgresql.UUID(as_uuid=True), nullable=True),
-        sa.Column("payload_hash", sa.String(64), nullable=False),
-        sa.Column("previous_hash", sa.String(64), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
-        sa.Column("version", sa.Integer(), nullable=False, server_default="1"),
-        sa.PrimaryKeyConstraint("id", "created_at", name="pk_audit_logs"),
+        sa.Column("causation_id", postgresql.UUID(as_uuid=True), nullable=True),
+        sa.PrimaryKeyConstraint("id", "timestamp", name="pk_audit_logs"),
+        postgresql_partition_by="RANGE (timestamp)",
     )
 
     # Create partition function and partitions for audit_logs (monthly)
     op.execute("""
         SELECT partman.create_parent(
-            p_parent_table := 'audit_logs',
-            p_control := 'created_at',
+            p_parent_table := 'public.audit_logs',
+            p_control := 'timestamp',
             p_type := 'range',
             p_interval := '1 month',
             p_premake := 12,
-            p_start_partition := date_trunc('month', CURRENT_DATE)::timestamptz
+            p_start_partition := to_char(date_trunc('month', CURRENT_DATE), 'YYYY-MM-DD')
         );
     """)
 
-    # Indexes for audit_logs (will be created on each partition by partman)
-    op.execute("CREATE INDEX idx_audit_logs_table_record ON audit_logs (table_name, record_id);")
-    op.execute("CREATE INDEX idx_audit_logs_user_id ON audit_logs (user_id);")
-    op.execute("CREATE INDEX idx_audit_logs_correlation_id ON audit_logs (correlation_id);")
-    op.execute("CREATE INDEX idx_audit_logs_created_at ON audit_logs (created_at);")
+    # Indexes for audit_logs (mirrors the AuditLog model)
+    op.create_index("idx_audit_logs_timestamp", "audit_logs", ["timestamp"])
+    op.create_index("idx_audit_logs_actor", "audit_logs", ["actor_id"])
+    op.create_index("idx_audit_logs_resource", "audit_logs", ["resource_type", "resource_id"])
+    op.create_index("idx_audit_logs_correlation", "audit_logs", ["correlation_id"])
+    op.create_index("idx_audit_logs_causation", "audit_logs", ["causation_id"])
 
     # notifications table
     op.create_table(
         "notifications",
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
         sa.Column("recipient_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("type", sa.Enum("request_created", "request_assigned", "request_updated", "ambulance_assigned", "ambulance_status", "hospital_alert", "hospital_divert", "handoff_complete", "surge_activated", name="notification_type"), nullable=False),
-        sa.Column("channel", sa.Enum("websocket", "sms", "push", "email", "in_app", name="notification_channel"), nullable=False, server_default="in_app"),
-        sa.Column("status", sa.Enum("pending", "sent", "delivered", "read", "failed", name="notification_status"), nullable=False, server_default="pending"),
+        sa.Column("type", sa.Enum("request_created", "request_assigned", "request_updated", "ambulance_assigned", "ambulance_status", "hospital_alert", "hospital_divert", "handoff_complete", "surge_activated", name="notification_type", create_type=False), nullable=False),
+        sa.Column("channel", sa.Enum("websocket", "sms", "push", "email", "in_app", name="notification_channel", create_type=False), nullable=False, server_default="in_app"),
+        sa.Column("priority", sa.String(10), nullable=False, server_default="info"),
         sa.Column("title", sa.String(200), nullable=False),
         sa.Column("body", sa.Text(), nullable=True),
-        sa.Column("payload", postgresql.JSONB(), nullable=False, server_default="{}"),
+        sa.Column("payload", postgresql.JSONB(), nullable=True, server_default="{}"),
+        sa.Column("status", sa.Enum("pending", "sent", "delivered", "read", "failed", name="notification_status", create_type=False), nullable=False, server_default="pending"),
         sa.Column("related_request_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("emergency_requests.id", ondelete="SET NULL"), nullable=True),
         sa.Column("related_dispatch_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("dispatches.id", ondelete="SET NULL"), nullable=True),
         sa.Column("related_ambulance_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("ambulances.id", ondelete="SET NULL"), nullable=True),
@@ -79,7 +94,9 @@ def upgrade() -> None:
         sa.Column("read_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("failed_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("failure_reason", sa.Text(), nullable=True),
+        sa.Column("error_message", sa.Text(), nullable=True),
         sa.Column("retry_count", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("idempotency_key", postgresql.UUID(as_uuid=True), nullable=True, unique=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.Column("version", sa.Integer(), nullable=False, server_default="1"),
     )
@@ -90,8 +107,44 @@ def upgrade() -> None:
     op.create_index("idx_notifications_related_request", "notifications", ["related_request_id"])
     op.create_index("idx_notifications_related_dispatch", "notifications", ["related_dispatch_id"])
     op.create_index("idx_notifications_pending_retry", "notifications", ["status", "retry_count"])
+    op.create_index("idx_notifications_created_at", "notifications", ["created_at"])
+    op.create_index("idx_notifications_type_priority", "notifications", ["type", "priority"])
     op.execute("""
         ALTER TABLE notifications ADD CONSTRAINT ck_notifications_retry_count CHECK (retry_count >= 0 AND retry_count <= 5);
+    """)
+
+    # Haversine distance (metres) between two GeoJSON points stored as JSONB:
+    # {"type": "Point", "coordinates": [lng, lat]}. PostGIS is not available.
+    op.execute("""
+        CREATE OR REPLACE FUNCTION geo_distance_m(a jsonb, b jsonb)
+        RETURNS double precision AS $$
+        DECLARE
+            lat1 double precision;
+            lon1 double precision;
+            lat2 double precision;
+            lon2 double precision;
+            dlat double precision;
+            dlon double precision;
+        BEGIN
+            IF a IS NULL OR b IS NULL
+               OR a->'coordinates' IS NULL OR b->'coordinates' IS NULL THEN
+                RETURN NULL;
+            END IF;
+            lat1 := (a->'coordinates'->>1)::double precision;
+            lon1 := (a->'coordinates'->>0)::double precision;
+            lat2 := (b->'coordinates'->>1)::double precision;
+            lon2 := (b->'coordinates'->>0)::double precision;
+            IF lat1 IS NULL OR lon1 IS NULL OR lat2 IS NULL OR lon2 IS NULL THEN
+                RETURN NULL;
+            END IF;
+            dlat := radians(lat2 - lat1);
+            dlon := radians(lon2 - lon1);
+            RETURN 6371000.0 * 2 * asin(least(1.0, sqrt(
+                power(sin(dlat / 2), 2)
+                + cos(radians(lat1)) * cos(radians(lat2)) * power(sin(dlon / 2), 2)
+            )));
+        END;
+        $$ LANGUAGE plpgsql IMMUTABLE;
     """)
 
     # View: available_ambulances_with_crew
@@ -174,19 +227,19 @@ def upgrade() -> None:
             d.arrived_hospital_at,
             -- Calculate ETA to scene (simplified: straight-line distance / average speed)
             CASE
-                WHEN d.status IN ('assigned', 'enroute_scene') AND a.location IS NOT NULL AND er.location IS NOT NULL
-                THEN (ST_Distance(a.location, er.location) / 1000.0 / 50.0 * 60)::int  -- km / 50kmh * 60 = minutes
+                WHEN d.status IN ('ASSIGNED', 'ENROUTE_SCENE') AND a.location IS NOT NULL AND er.location IS NOT NULL
+                THEN (geo_distance_m(a.location, er.location) / 1000.0 / 50.0 * 60)::int  -- km / 50kmh * 60 = minutes
             END AS eta_to_scene_minutes,
             -- Calculate ETA to hospital
             CASE
-                WHEN d.status IN ('transporting', 'at_hospital') AND a.location IS NOT NULL AND h.location IS NOT NULL
-                THEN (ST_Distance(a.location, h.location) / 1000.0 / 50.0 * 60)::int
+                WHEN d.status IN ('TRANSPORTING', 'AT_HOSPITAL') AND a.location IS NOT NULL AND h.location IS NOT NULL
+                THEN (geo_distance_m(a.location, h.location) / 1000.0 / 50.0 * 60)::int
             END AS eta_to_hospital_minutes
         FROM dispatches d
         JOIN emergency_requests er ON er.id = d.request_id
         JOIN ambulances a ON a.id = d.ambulance_id
         LEFT JOIN hospitals h ON h.id = d.hospital_id
-        WHERE d.status NOT IN ('completed', 'cancelled')
+        WHERE d.status NOT IN ('COMPLETED', 'CANCELLED')
         AND er.deleted_at IS NULL;
     """)
 
@@ -204,9 +257,13 @@ def upgrade() -> None:
             v_table_name text := TG_TABLE_NAME;
             v_record_id uuid;
             v_user_id uuid := current_setting('app.current_user_id', true)::uuid;
-            v_session_id uuid := current_setting('app.current_session_id', true)::uuid;
+            v_actor_role user_role;
             v_correlation_id uuid := current_setting('app.correlation_id', true)::uuid;
         BEGIN
+            -- Capture the actor's role at event time (denormalized)
+            IF v_user_id IS NOT NULL THEN
+                SELECT role INTO v_actor_role FROM users WHERE id = v_user_id;
+            END IF;
             -- Get the record ID based on table
             IF v_table_name = 'users' THEN v_record_id := COALESCE(NEW.id, OLD.id);
             ELSIF v_table_name = 'emergency_requests' THEN v_record_id := COALESCE(NEW.id, OLD.id);
@@ -224,19 +281,23 @@ def upgrade() -> None:
             END IF;
 
             -- Calculate changed fields and values for UPDATE
+            -- NOTE: the PG17-only `jsonb - jsonb` operator is not used here;
+            -- Supabase runs PG15/16, so the diff is computed per key instead.
             IF v_operation = 'UPDATE' THEN
                 FOR v_changed_fields IN
                     SELECT jsonb_object_agg(key, value)
-                    FROM jsonb_each_text(to_jsonb(NEW) - to_jsonb(OLD))
-                    WHERE key NOT IN ('updated_at', 'version')
+                    FROM jsonb_each_text(to_jsonb(NEW)) AS n(key, value)
+                    WHERE n.value IS DISTINCT FROM to_jsonb(OLD) ->> n.key
+                      AND n.key NOT IN ('updated_at', 'version')
                 LOOP
                     -- This is handled in the aggregation
                 END LOOP;
 
                 v_changed_fields := (
-                    SELECT jsonb_agg(key)
-                    FROM jsonb_object_keys(to_jsonb(NEW) - to_jsonb(OLD)) AS key
-                    WHERE key NOT IN ('updated_at', 'version')
+                    SELECT COALESCE(jsonb_agg(key), '[]'::jsonb)
+                    FROM jsonb_each_text(to_jsonb(NEW)) AS n(key, value)
+                    WHERE n.value IS DISTINCT FROM to_jsonb(OLD) ->> n.key
+                      AND n.key NOT IN ('updated_at', 'version')
                 );
                 v_old_values := to_jsonb(OLD) - 'updated_at' - 'version';
                 v_new_values := to_jsonb(NEW) - 'updated_at' - 'version';
@@ -246,15 +307,14 @@ def upgrade() -> None:
                 v_old_values := to_jsonb(OLD) - 'created_at' - 'updated_at' - 'version';
             END IF;
 
-            -- Generate payload hash
+            -- Generate payload hash (pgcrypto lives in the "extensions" schema)
             v_payload_hash := encode(
-                digest(
+                extensions.digest(
                     v_operation || v_table_name || v_record_id::text ||
                     COALESCE(v_changed_fields::text, '') ||
                     COALESCE(v_old_values::text, '') ||
                     COALESCE(v_new_values::text, '') ||
                     COALESCE(v_user_id::text, '') ||
-                    COALESCE(v_session_id::text, '') ||
                     COALESCE(v_correlation_id::text, ''),
                     'sha256'
                 ), 'hex'
@@ -264,19 +324,24 @@ def upgrade() -> None:
             PERFORM pg_advisory_xact_lock(hashtext(v_table_name || v_record_id::text));
             SELECT payload_hash INTO v_previous_hash
             FROM audit_logs
-            WHERE table_name = v_table_name AND record_id = v_record_id
-            ORDER BY created_at DESC
+            WHERE resource_type = v_table_name AND resource_id = v_record_id
+            ORDER BY id DESC
             LIMIT 1;
 
-            -- Insert audit log
+            -- Insert audit log (columns match the AuditLog model)
             INSERT INTO audit_logs (
-                table_name, record_id, operation, changed_fields,
-                old_values, new_values, user_id, session_id,
-                correlation_id, payload_hash, previous_hash
+                event_id, timestamp, actor_id, actor_role, action,
+                resource_type, resource_id, payload_hash, payload,
+                previous_hash, correlation_id
             ) VALUES (
-                v_table_name, v_record_id, v_operation, v_changed_fields,
-                v_old_values, v_new_values, v_user_id, v_session_id,
-                v_correlation_id, v_payload_hash, v_previous_hash
+                gen_random_uuid(), NOW(), v_user_id, v_actor_role, v_operation,
+                v_table_name, v_record_id, v_payload_hash,
+                jsonb_build_object(
+                    'changed_fields', v_changed_fields,
+                    'old_values', v_old_values,
+                    'new_values', v_new_values
+                ),
+                v_previous_hash, v_correlation_id
             );
 
             RETURN NULL; -- Result is ignored since this is an AFTER trigger
@@ -376,7 +441,7 @@ def upgrade() -> None:
         BEGIN
             IF TG_OP = 'UPDATE' AND NEW.status IS DISTINCT FROM OLD.status THEN
                 -- When dispatch is cancelled, unassign all crew
-                IF NEW.status = 'cancelled' THEN
+                IF NEW.status = 'CANCELLED' THEN
                     UPDATE dispatch_crew_assignments
                     SET unassigned_at = NOW(),
                         unassigned_by = COALESCE(
@@ -388,7 +453,7 @@ def upgrade() -> None:
                 END IF;
 
                 -- When dispatch moves to completed, mark crew as completed
-                IF NEW.status = 'completed' THEN
+                IF NEW.status = 'COMPLETED' THEN
                     UPDATE dispatch_crew_assignments
                     SET unassigned_at = NOW(),
                         unassigned_by = COALESCE(
@@ -449,17 +514,17 @@ def downgrade() -> None:
     # Drop notifications
     op.execute("ALTER TABLE notifications DROP CONSTRAINT IF EXISTS ck_notifications_retry_count;")
     op.drop_index("idx_notifications_pending_retry", table_name="notifications")
+    op.drop_index("idx_notifications_type_priority", table_name="notifications")
+    op.drop_index("idx_notifications_created_at", table_name="notifications")
     op.drop_index("idx_notifications_related_dispatch", table_name="notifications")
     op.drop_index("idx_notifications_related_request", table_name="notifications")
     op.drop_index("idx_notifications_recipient_created", table_name="notifications")
     op.drop_index("idx_notifications_recipient_status", table_name="notifications")
     op.drop_table("notifications")
 
-    # Drop audit_logs (partman will drop partitions)
-    op.execute("DROP INDEX IF EXISTS idx_audit_logs_created_at;")
-    op.execute("DROP INDEX IF EXISTS idx_audit_logs_correlation_id;")
-    op.execute("DROP INDEX IF EXISTS idx_audit_logs_user_id;")
-    op.execute("DROP INDEX IF EXISTS idx_audit_logs_table_record;")
-    op.execute("SELECT partman.undo_partition('audit_logs');")
-    op.drop_table("audit_logs")
+    # Drop audit_logs (drops all partitions with it)
+    op.execute("DELETE FROM partman.config WHERE parent_table = 'public.audit_logs';")
+    op.execute("DROP TABLE IF EXISTS audit_logs;")
+    op.execute("DROP FUNCTION IF EXISTS geo_distance_m(jsonb, jsonb);")
     op.execute("DROP EXTENSION IF EXISTS pg_partman;")
+    op.execute("DROP SCHEMA IF EXISTS partman;")

@@ -22,10 +22,10 @@ def upgrade() -> None:
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
         sa.Column("dispatch_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("dispatches.id", ondelete="CASCADE"), unique=True, nullable=False),
         sa.Column("hospital_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("hospitals.id", ondelete="RESTRICT"), nullable=False),
-        sa.Column("ward_type", sa.Enum("ED", "TRAUMA", "ICU", "CCU", "PICU", "NICU", "MED_SURG", "PSYCH", "BURN", "STEP_DOWN", name="ward_type"), nullable=False),
+        sa.Column("ward_type", sa.Enum("ED", "TRAUMA", "ICU", "CCU", "PICU", "NICU", "MED_SURG", "PSYCH", "BURN", "STEP_DOWN", name="ward_type", create_type=False), nullable=False),
         sa.Column("bed_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("hospital_beds.id", ondelete="SET NULL"), nullable=True),
         sa.Column("eta", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("readiness_status", sa.Enum("notified", "acknowledged", "ready", "standby", "divert", name="readiness_status"), nullable=False, server_default="notified"),
+        sa.Column("readiness_status", sa.Enum("notified", "acknowledged", "ready", "standby", "divert", name="readiness_status", create_type=False), nullable=False, server_default="notified"),
         sa.Column("acknowledged_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("acknowledged_by", postgresql.UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True),
         sa.Column("ready_at", sa.DateTime(timezone=True), nullable=True),
@@ -41,16 +41,8 @@ def upgrade() -> None:
     op.create_index("idx_incoming_patients_hospital_status", "incoming_patients", ["hospital_id", "readiness_status"])
     op.create_index("idx_incoming_patients_eta", "incoming_patients", ["eta"])
     op.create_index("idx_incoming_patients_ward_type", "incoming_patients", ["ward_type"])
-    op.execute("""
-        ALTER TABLE incoming_patients ADD CONSTRAINT ck_incoming_patients_bed_ward_match
-        CHECK (
-            bed_id IS NULL OR
-            EXISTS (
-                SELECT 1 FROM hospital_beds hb
-                WHERE hb.id = bed_id AND hb.ward_type = incoming_patients.ward_type
-            )
-        );
-    """)
+    # NOTE: ck_incoming_patients_bed_ward_match removed — Postgres does not allow
+    # subqueries in CHECK constraints, and the model does not define this constraint.
 
     # handovers table
     op.create_table(

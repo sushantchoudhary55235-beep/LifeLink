@@ -1,17 +1,19 @@
 """Base model classes and mixins for LifeLink."""
+
 from __future__ import annotations
 
 import re
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, Integer, func
+from sqlalchemy import DateTime, Integer, func, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column
 
 
 class Base(DeclarativeBase):
     """Base class for all SQLAlchemy models."""
+
     pass
 
 
@@ -23,11 +25,11 @@ class TimestampMixin:
         server_default=func.now(),
         nullable=False,
     )
-    updated_at: Mapped[datetime] = mapped_column(
+    updated_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
         onupdate=func.now(),
-        nullable=False,
+        nullable=True,
     )
 
 
@@ -51,7 +53,9 @@ class VersionMixin:
     version: Mapped[int] = mapped_column(
         Integer,
         default=1,
+        server_default=text("1"),
         nullable=False,
+        onupdate=text("version + 1"),
     )
 
 

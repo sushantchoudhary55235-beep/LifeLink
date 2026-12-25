@@ -1,15 +1,17 @@
 """Dispatch and crew assignment models."""
+
 from __future__ import annotations
 
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Text, func
+from sqlalchemy import CheckConstraint, DateTime, Enum, ForeignKey, Index, Text, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import BaseModel
 from app.models.enums import CancellationReason, CrewRole, DispatchStatus, OverrideReason
+from sqlalchemy import Enum as SAEnum
 
 
 class Dispatch(BaseModel):
@@ -37,7 +39,10 @@ class Dispatch(BaseModel):
         default=DispatchStatus.ASSIGNED,
         nullable=False,
     )
-    override_reason: Mapped[OverrideReason | None] = mapped_column(nullable=True)
+    override_reason: Mapped[OverrideReason | None] = mapped_column(
+        Enum(OverrideReason, values_callable=lambda x: [e.value for e in x]),
+        nullable=True,
+    )
     override_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     assigned_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -60,10 +65,6 @@ class Dispatch(BaseModel):
         DateTime(timezone=True),
         nullable=True,
     )
-    handover_completed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True),
-        nullable=True,
-    )
     completed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
@@ -77,9 +78,17 @@ class Dispatch(BaseModel):
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
     )
-    cancellation_reason: Mapped[CancellationReason | None] = mapped_column(nullable=True)
+    cancellation_reason: Mapped[CancellationReason | None] = mapped_column(
+        Enum(CancellationReason, values_callable=lambda x: [e.value for e in x]),
+        nullable=True,
+    )
 
     # Relationships
+    dispatcher_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     request: Mapped[EmergencyRequest] = relationship(
         "EmergencyRequest",
         back_populates="dispatch",
@@ -99,51 +108,35 @@ class Dispatch(BaseModel):
         "User",
         foreign_keys=[cancelled_by],
     )
-    crew_assignments: Mapped[list[DispatchCrewAssignment]] = relationship(
-        "DispatchCrewAssignment",
-        back_populates="dispatch",
-        foreign_keys="DispatchCrewAssignment.dispatch_id",
-        cascade="all, delete-orphan",
-    )
-    incoming_patients: Mapped[list[IncomingPatient]] = relationship(
-        "IncomingPatient",
-        back_populates="dispatch",
-        foreign_keys="IncomingPatient.dispatch_id",
-    )
-    handovers: Mapped[list[Handover]] = relationship(
-        "Handover",
-        back_populates="dispatch",
-        foreign_keys="Handover.dispatch_id",
+    dispatcher: Mapped[User | None] = relationship(
+        "User",
+        back_populates="dispatched_requests",
+        foreign_keys=[dispatcher_id],
     )
 
     __table_args__ = (
         # Status-timestamp consistency check constraint
         CheckConstraint(
             """
-            (status = 'assigned' AND enroute_scene_at IS NULL AND on_scene_at IS NULL
+            (status = 'ASSIGNED' AND enroute_scene_at IS NULL AND on_scene_at IS NULL
              AND departed_scene_at IS NULL AND arrived_hospital_at IS NULL
-             AND handover_completed_at IS NULL AND completed_at IS NULL) OR
-            (status = 'enroute_scene' AND enroute_scene_at IS NOT NULL
+             AND completed_at IS NULL) OR
+            (status = 'ENROUTE_SCENE' AND enroute_scene_at IS NOT NULL
              AND on_scene_at IS NULL AND departed_scene_at IS NULL
-             AND arrived_hospital_at IS NULL AND handover_completed_at IS NULL
-             AND completed_at IS NULL) OR
-            (status = 'on_scene' AND enroute_scene_at IS NOT NULL
+             AND arrived_hospital_at IS NULL             AND completed_at IS NULL) OR
+            (status = 'ON_SCENE' AND enroute_scene_at IS NOT NULL
              AND on_scene_at IS NOT NULL AND departed_scene_at IS NULL
-             AND arrived_hospital_at IS NULL AND handover_completed_at IS NULL
-             AND completed_at IS NULL) OR
-            (status = 'transporting' AND enroute_scene_at IS NOT NULL
+             AND arrived_hospital_at IS NULL             AND completed_at IS NULL) OR
+            (status = 'TRANSPORTING' AND enroute_scene_at IS NOT NULL
              AND on_scene_at IS NOT NULL AND departed_scene_at IS NOT NULL
-             AND arrived_hospital_at IS NULL AND handover_completed_at IS NULL
-             AND completed_at IS NULL) OR
-            (status = 'at_hospital' AND enroute_scene_at IS NOT NULL
+             AND arrived_hospital_at IS NULL             AND completed_at IS NULL) OR
+            (status = 'AT_HOSPITAL' AND enroute_scene_at IS NOT NULL
              AND on_scene_at IS NOT NULL AND departed_scene_at IS NOT NULL
-             AND arrived_hospital_at IS NOT NULL AND handover_completed_at IS NULL
-             AND completed_at IS NULL) OR
-            (status = 'completed' AND enroute_scene_at IS NOT NULL
+             AND arrived_hospital_at IS NOT NULL             AND completed_at IS NULL) OR
+            (status = 'COMPLETED' AND enroute_scene_at IS NOT NULL
              AND on_scene_at IS NOT NULL AND departed_scene_at IS NOT NULL
-             AND arrived_hospital_at IS NOT NULL AND handover_completed_at IS NOT NULL
-             AND completed_at IS NOT NULL) OR
-            (status = 'cancelled' AND cancelled_at IS NOT NULL)
+             AND arrived_hospital_at IS NOT NULL             AND completed_at IS NOT NULL) OR
+            (status = 'CANCELLED' AND cancelled_at IS NOT NULL)
             """,
             name="ck_dispatches_status_timestamps",
         ),
@@ -175,6 +168,7 @@ class DispatchCrewAssignment(BaseModel):
         nullable=False,
     )
     role: Mapped[CrewRole] = mapped_column(
+        SAEnum(CrewRole, values_callable=lambda x: [e.value for e in x]),
         default=CrewRole.CREW,
         nullable=False,
     )
@@ -193,15 +187,13 @@ class DispatchCrewAssignment(BaseModel):
         nullable=True,
     )
 
-    # Relationships
+    # Relationships - Dispatch.crew_assignments must be added to Dispatch model
     dispatch: Mapped[Dispatch] = relationship(
         "Dispatch",
-        back_populates="crew_assignments",
         foreign_keys=[dispatch_id],
     )
     crew_member: Mapped[CrewMember] = relationship(
         "CrewMember",
-        back_populates="dispatch_assignments",
         foreign_keys=[crew_member_id],
     )
     unassigned_by_user: Mapped[User | None] = relationship(

@@ -11,10 +11,12 @@ it runs as a background task that updates positions every few seconds.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import random
 from datetime import UTC, datetime
-from math import cos, radians, sin
+from math import cos, sin
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
@@ -45,7 +47,7 @@ async def run_gps_simulator_tick(
     session: AsyncSession,
     *,
     moved_ambulances: set[UUID] | None = None,
-) -> list[dict]:
+) -> list[dict[str, object]]:
     """Advance one GPS tick for all ambulances that are moving.
 
     Returns a list of broadcast payloads for ambulances whose position
@@ -69,23 +71,26 @@ async def run_gps_simulator_tick(
     result = await session.execute(stmt)
     ambulances = list(result.scalars().all())
 
-    payloads: list[dict] = []
+    payloads: list[dict[str, Any]] = []
     for ambulance in ambulances:
         if ambulance.location is None:
             continue
 
         dlng, dlat = _random_step()
-        from geoalchemy2.shape import to_shape
 
-        geom = to_shape(ambulance.location)
-        new_lng = round(geom.x + dlng, 6)
-        new_lat = round(geom.y + dlat, 6)
+        # Extract coordinates from dict (GeoJSON Point format)
+        coords = ambulance.location.get("coordinates")
+        if coords is None or not isinstance(coords, list) or len(coords) < 2:  # noqa: PLR2004
+            logger.warning("Ambulance %s has invalid location format", ambulance.id)
+            continue
+        new_lng = round(float(coords[0]) + dlng, 6)
+        new_lat = round(float(coords[1]) + dlat, 6)
 
         ambulance.location = _build_point(new_lng, new_lat)
         ambulance.location_updated_at = datetime.now(UTC)
         await session.flush()
 
-        payload = {
+        payload: dict[str, Any] = {
             "type": "ambulance_position",
             "data": {
                 "id": str(ambulance.id),
@@ -140,10 +145,8 @@ class GpsSimulator:
         self._running = False
         if self._task is not None:
             self._task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await self._task
-            except asyncio.CancelledError:
-                pass
             self._task = None
 
     async def _loop(self) -> None:

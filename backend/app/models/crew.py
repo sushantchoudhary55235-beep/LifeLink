@@ -1,11 +1,24 @@
-"""Crew member and shift assignment models."""
+"""Ambulance crew and shift assignment models."""
+
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, String
-from sqlalchemy.dialects.postgresql import ARRAY, TEXT, UUID
+from sqlalchemy import (
+    ARRAY,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import BaseModel
@@ -13,78 +26,95 @@ from app.models.enums import CrewRole, LicenseType
 
 
 class CrewMember(BaseModel):
-    """EMT/Paramedic roster with qualifications."""
+    """Crew member model - EMTs, paramedics, drivers, etc."""
 
     __tablename__ = "crew_members"
 
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("users.id", ondelete="CASCADE"),
-        unique=True,
+    first_name: Mapped[str] = mapped_column(
         nullable=False,
+        server_default=text("''"),
     )
-    license_number: Mapped[str | None] = mapped_column(
-        String(50),
-        unique=True,
+    last_name: Mapped[str] = mapped_column(
+        nullable=False,
+        server_default=text("''"),
+    )
+    email: Mapped[str | None] = mapped_column(nullable=True)
+    phone: Mapped[str | None] = mapped_column(nullable=True)
+    role: Mapped[CrewRole] = mapped_column(
+        Enum(CrewRole, values_callable=lambda x: [e.value for e in x]),
+        nullable=False,
+        server_default=text("'crew'"),
+    )
+    license_number: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    license_type: Mapped[LicenseType | None] = mapped_column(
+        Enum(LicenseType, values_callable=lambda x: [e.value for e in x]),
         nullable=True,
-        comment="Encrypted at application layer",
     )
-    license_type: Mapped[LicenseType | None] = mapped_column(nullable=True)
     license_expiry: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
     )
     certifications: Mapped[list[str]] = mapped_column(
-        ARRAY(TEXT),
+        ARRAY(String(50)),
         default=list,
         nullable=False,
     )
-    years_experience: Mapped[int] = mapped_column(default=0, nullable=False)
+    years_experience: Mapped[int | None] = mapped_column(nullable=True)
     base_station: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        server_default=text("true"),
+        nullable=False,
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=datetime.now(UTC),
+        server_default=func.now(),
+        nullable=False,
+    )
+    updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
 
     # Relationships
     user: Mapped[User] = relationship(
         "User",
         back_populates="crew_member",
-        foreign_keys=[user_id],
     )
     shift_assignments: Mapped[list[AmbulanceCrewAssignment]] = relationship(
         "AmbulanceCrewAssignment",
         back_populates="crew_member",
-        foreign_keys="AmbulanceCrewAssignment.crew_member_id",
-    )
-    dispatch_assignments: Mapped[list[DispatchCrewAssignment]] = relationship(
-        "DispatchCrewAssignment",
-        back_populates="crew_member",
-        foreign_keys="DispatchCrewAssignment.crew_member_id",
-    )
-
-    __table_args__ = (
-        Index("idx_crew_members_base_station", "base_station"),
-        Index("idx_crew_members_license_type", "license_type"),
     )
 
     def __repr__(self) -> str:
         return (
-            f"<CrewMember(id={self.id}, user_id={self.user_id}, "
-            f"license_type={self.license_type})>"
+            f"<CrewMember(id={self.id}, name={self.first_name} {self.last_name}, role={self.role})>"
         )
 
 
 class AmbulanceCrewAssignment(BaseModel):
-    """Shift assignments linking crew members to ambulances."""
+    """Ambulance crew shift assignments - tracks which crew members are on which ambulance."""
 
     __tablename__ = "ambulance_crew_assignments"
 
     ambulance_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("ambulances.id", ondelete="CASCADE"),
+        ForeignKey("ambulances.id", ondelete="RESTRICT"),
         nullable=False,
     )
     crew_member_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("crew_members.id", ondelete="CASCADE"),
+        ForeignKey("crew_members.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    role: Mapped[CrewRole] = mapped_column(
         nullable=False,
     )
     shift_start: Mapped[datetime] = mapped_column(
@@ -95,11 +125,16 @@ class AmbulanceCrewAssignment(BaseModel):
         DateTime(timezone=True),
         nullable=False,
     )
-    role: Mapped[CrewRole] = mapped_column(
-        default=CrewRole.CREW,
+    notes: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        server_default=text("true"),
         nullable=False,
     )
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     cancelled_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
@@ -110,7 +145,7 @@ class AmbulanceCrewAssignment(BaseModel):
         nullable=True,
     )
 
-    # Relationships
+    # Relationships - note: Ambulance.crew_assignments must be defined in Ambulance model
     ambulance: Mapped[Ambulance] = relationship(
         "Ambulance",
         back_populates="crew_assignments",
@@ -119,8 +154,8 @@ class AmbulanceCrewAssignment(BaseModel):
     crew_member: Mapped[CrewMember] = relationship(
         "CrewMember",
         back_populates="shift_assignments",
-        foreign_keys=[crew_member_id],
     )
+
     cancelled_by_user: Mapped[User | None] = relationship(
         "User",
         foreign_keys=[cancelled_by],
@@ -149,8 +184,14 @@ class AmbulanceCrewAssignment(BaseModel):
         ),
     )
 
+    @property
+    def is_current(self) -> bool:
+        """Check if this assignment is currently active."""
+        now = datetime.now()
+        return self.is_active and self.shift_start <= now and self.shift_end >= now
+
     def __repr__(self) -> str:
         return (
             f"<AmbulanceCrewAssignment(ambulance_id={self.ambulance_id}, "
-            f"crew_member_id={self.crew_member_id}, shift={self.shift_start}-{self.shift_end})>"
+            f"crew_member_id={self.crew_member_id}, role={self.role})>"
         )

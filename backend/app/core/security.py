@@ -7,10 +7,17 @@ The RSA key pair is generated at startup when neither key is configured.
 from __future__ import annotations
 
 import logging
+import uuid as _uuid
 from datetime import UTC, datetime, timedelta
-from typing import TypedDict
-from uuid import UUID
+from typing import TypedDict, cast
 
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.serialization import (
+    Encoding,
+    NoEncryption,
+    PrivateFormat,
+    PublicFormat,
+)
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 
@@ -42,23 +49,15 @@ def _ensure_key_pair() -> None:
     if settings.JWT_PRIVATE_KEY and settings.JWT_PUBLIC_KEY:
         return
 
-    from cryptography.hazmat.primitives.asymmetric import rsa
-    from cryptography.hazmat.primitives.serialization import (
-        Encoding,
-        NoEncryption,
-        PrivateFormat,
-        PublicFormat,
-    )
-
     private_key = rsa.generate_private_key(65537, 2048)
     public_key = private_key.public_key()
 
-    settings.JWT_PRIVATE_KEY = (
-        private_key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()).decode()
-    )
-    settings.JWT_PUBLIC_KEY = (
-        public_key.public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo).decode()
-    )
+    settings.JWT_PRIVATE_KEY = private_key.private_bytes(
+        Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()
+    ).decode()
+    settings.JWT_PUBLIC_KEY = public_key.public_bytes(
+        Encoding.PEM, PublicFormat.SubjectPublicKeyInfo
+    ).decode()
 
     logger.warning(
         "Generated ephemeral RSA key pair for RS256 signing. "
@@ -76,7 +75,6 @@ def create_access_token(
 
     now = datetime.now(UTC)
     expire = now + (expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES))
-    import uuid as _uuid
 
     payload: TokenPayload = {
         "sub": subject,
@@ -85,7 +83,8 @@ def create_access_token(
         "iat": int(now.timestamp()),
         "jti": str(_uuid.uuid4()),
     }
-    return jwt.encode(payload, settings.JWT_PRIVATE_KEY, algorithm=settings.JWT_ALGORITHM)
+    _token: str = jwt.encode(payload, settings.JWT_PRIVATE_KEY, algorithm=settings.JWT_ALGORITHM)
+    return _token
 
 
 def create_refresh_token(subject: str) -> str:
@@ -94,7 +93,6 @@ def create_refresh_token(subject: str) -> str:
 
     now = datetime.now(UTC)
     expire = now + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
-    import uuid as _uuid
 
     payload: TokenPayload = {
         "sub": subject,
@@ -103,7 +101,8 @@ def create_refresh_token(subject: str) -> str:
         "iat": int(now.timestamp()),
         "jti": str(_uuid.uuid4()),
     }
-    return jwt.encode(payload, settings.JWT_PRIVATE_KEY, algorithm=settings.JWT_ALGORITHM)
+    _token: str = jwt.encode(payload, settings.JWT_PRIVATE_KEY, algorithm=settings.JWT_ALGORITHM)
+    return _token
 
 
 def verify_token(token: str, expected_role: str | None = None) -> TokenPayload | None:
@@ -113,7 +112,7 @@ def verify_token(token: str, expected_role: str | None = None) -> TokenPayload |
     """
     _ensure_key_pair()
     try:
-        payload = jwt.decode(
+        _decoded = jwt.decode(
             token,
             settings.JWT_PUBLIC_KEY,
             algorithms=[settings.JWT_ALGORITHM],
@@ -121,13 +120,25 @@ def verify_token(token: str, expected_role: str | None = None) -> TokenPayload |
     except JWTError:
         return None
 
+    payload = _decoded
     if not isinstance(payload.get("sub"), str) or not payload.get("sub"):
         return None
 
     if expected_role is not None and payload.get("role") != expected_role:
         return None
 
-    return payload  # type: ignore[return-value]
+    if not isinstance(payload, dict):
+        return None
+
+    typed_payload: TokenPayload | None = None
+    typed_payload = TokenPayload(
+        sub=cast(str, payload.get("sub", "")),
+        role=cast(str, payload.get("role", "")),
+        exp=int(cast(int, payload.get("exp", 0)) or 0),
+        iat=int(cast(int, payload.get("iat", 0)) or 0),
+        jti=cast(str, payload.get("jti", "") or ""),
+    )
+    return typed_payload
 
 
 def hash_password(password: str) -> str:

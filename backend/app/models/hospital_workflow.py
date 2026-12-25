@@ -1,16 +1,17 @@
 """Hospital workflow models: incoming patients and handovers."""
+
 from __future__ import annotations
 
 import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text
+from sqlalchemy import DateTime, Enum, ForeignKey, Index, String, Text, func, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import BaseModel
-from app.models.enums import ReadinessStatus
+from app.models.enums import BedStatus, ReadinessStatus, WardType
 
 
 class IncomingPatient(BaseModel):
@@ -30,6 +31,7 @@ class IncomingPatient(BaseModel):
     )
     eta: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
+        server_default=func.now(),
         nullable=False,
     )
     patient_summary: Mapped[dict[str, Any]] = mapped_column(
@@ -37,8 +39,19 @@ class IncomingPatient(BaseModel):
         nullable=False,
         comment="PII encrypted at application layer",
     )
+    ward_type: Mapped[WardType] = mapped_column(
+        Enum(WardType, values_callable=lambda x: [e.value for e in x]),
+        nullable=False,
+    )
+    bed_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("hospital_beds.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     readiness_status: Mapped[ReadinessStatus] = mapped_column(
+        Enum(ReadinessStatus, values_callable=lambda x: [e.value for e in x]),
         default=ReadinessStatus.NOTIFIED,
+        server_default=text("'notified'"),
         nullable=False,
     )
     readiness_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -63,17 +76,14 @@ class IncomingPatient(BaseModel):
     # Relationships
     dispatch: Mapped[Dispatch] = relationship(
         "Dispatch",
-        back_populates="incoming_patients",
         foreign_keys=[dispatch_id],
     )
     hospital: Mapped[Hospital] = relationship(
         "Hospital",
-        back_populates="incoming_patients",
         foreign_keys=[hospital_id],
     )
     acknowledged_by_user: Mapped[User | None] = relationship(
         "User",
-        back_populates="acknowledged_patients",
         foreign_keys=[acknowledged_by],
     )
 
@@ -142,17 +152,14 @@ class Handover(BaseModel):
     # Relationships
     dispatch: Mapped[Dispatch] = relationship(
         "Dispatch",
-        back_populates="handovers",
         foreign_keys=[dispatch_id],
     )
     emt: Mapped[User | None] = relationship(
         "User",
-        back_populates="handovers_as_emt",
         foreign_keys=[emt_id],
     )
     nurse: Mapped[User | None] = relationship(
         "User",
-        back_populates="handovers_as_nurse",
         foreign_keys=[nurse_id],
     )
 
@@ -166,6 +173,5 @@ class Handover(BaseModel):
 
     def __repr__(self) -> str:
         return (
-            f"<Handover(id={self.id}, dispatch_id={self.dispatch_id}, "
-            f"door_time={self.door_time})>"
+            f"<Handover(id={self.id}, dispatch_id={self.dispatch_id}, door_time={self.door_time})>"
         )

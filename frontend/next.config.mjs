@@ -1,13 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  reactStrictMode: true,
-  swcMinify: true,
-  // Local dev on a low-memory Windows machine.
-  // Build uses NODE_OPTIONS from the environment; dev uses this fallback.
-  webpack: (config) => {
-    config.cache = false
-    return config
-  },
-}
+  // Next.js 14.2 bundles ESLint 9 via eslint-config-next 16.5. The legacy
+  // `next lint` path passes unsupported ESLint 9 legacy options, so we lint
+  // directly with the flat config via scripts/run-lint.sh instead.
+};
 
-export default nextConfig
+export default nextConfig;

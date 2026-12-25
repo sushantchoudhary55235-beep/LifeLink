@@ -71,6 +71,40 @@ export interface Ambulance {
   updated_at: string
 }
 
+export interface Dispatch {
+  id: string
+  request_id: string
+  ambulance_id: string
+  hospital_id?: string
+  status: string
+  request_status: string
+  ambulance_status: string
+  priority: string
+  address_text?: string
+  chief_complaint?: string
+  is_dead_unresponsive: boolean
+  request_location_lng?: number
+  request_location_lat?: number
+  ambulance_call_sign: string
+  ambulance_vehicle_id: string
+  ambulance_location_lng?: number
+  ambulance_location_lat?: number
+  assigned_at: string
+}
+
+export interface AvailableAmbulance {
+  id: string
+  call_sign: string
+  vehicle_id: string
+  plate: string
+  base_station?: string
+  capabilities: string[]
+  max_crew: number
+  location_lng?: number
+  location_lat?: number
+  gps_device_id?: string
+}
+
 export interface RequestResponse {
   id: string
   priority: string

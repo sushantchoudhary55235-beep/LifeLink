@@ -47,6 +47,9 @@ export const ROUTES = {
   HOSPITALS: "/api/v1/hospitals",
   EMERGENCY_REQUESTS: "/api/v1/emergency-requests",
   DISPATCHES: "/api/v1/dispatches",
+  DISPATCH_ASSIGN: "/api/v1/dispatch/assign",
+  DISPATCH_REQUESTS: "/api/v1/dispatch/requests",
+  DISPATCH_AVAILABLE_AMBULANCES: "/api/v1/dispatch/ambulances/available",
   WS_STATUS: "/ws/status",
 } as const
 

@@ -1,4 +1,5 @@
 """Database configuration and session management."""
+
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
@@ -6,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
+from app.core.connect_args import build_connect_args
 from app.models import Base
 
 # Create async engine
@@ -16,6 +18,7 @@ engine = create_async_engine(
     pool_pre_ping=True,
     pool_size=10,
     max_overflow=20,
+    connect_args=build_connect_args(settings.DATABASE_URL),
 )
 
 # Create async session factory

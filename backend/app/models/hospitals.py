@@ -1,26 +1,25 @@
 """Hospital and bed capacity models."""
+
 from __future__ import annotations
 
-import uuid
 from datetime import datetime
 from typing import Any
 
-from geoalchemy2 import Geography
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
-    ForeignKey,
+    Enum,
     Index,
     Integer,
     String,
     Text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, TEXT, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TEXT
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import BaseModel
-from app.models.enums import BedStatus, HospitalDiversion, WardType
+from app.models.enums import HospitalDiversion
 
 
 class Hospital(BaseModel):
@@ -29,9 +28,46 @@ class Hospital(BaseModel):
     __tablename__ = "hospitals"
 
     name: Mapped[str] = mapped_column(String(200), nullable=False)
+    region: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    city: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    state: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    capabilities: Mapped[list[str]] = mapped_column(
+        ARRAY(TEXT),
+        default=list,
+        nullable=False,
+    )
+    services: Mapped[list[str]] = mapped_column(
+        ARRAY(TEXT),
+        default=list,
+        nullable=False,
+    )
+    contact_phone: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    contact_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    emergency_contact_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    emergency_contact_phone: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    address_line1: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    address_line2: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    address_city: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    address_state: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    address_zip: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    bed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    ed_beds: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    icu_beds: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    occupied_beds: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    recorded_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    capacity_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )  # noqa: PLR0913
+
     address: Mapped[str | None] = mapped_column(String(500), nullable=True)
-    location: Mapped[Any] = mapped_column(
-        Geography(geometry_type="POINT", srid=4326),
+    # Location stored as JSON: {"type": "Point", "coordinates": [lon, lat]}
+    # This replaces Geography type for compatibility without PostGIS extension
+    location: Mapped[dict[str, Any]] = mapped_column(
+        JSONB,
         nullable=False,
     )
     phone: Mapped[str | None] = mapped_column(String(20), nullable=True)
@@ -42,168 +78,52 @@ class Hospital(BaseModel):
         nullable=False,
         comment="1=highest, 5=lowest",
     )
+
+    __table_args__ = (
+        Index("ix_hospitals_trauma_level", "trauma_level"),
+        CheckConstraint("trauma_level >= 1 AND trauma_level <= 5", name="ck_hospitals_trauma_level"),
+    )
+    bed_groups: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB,
+        default=list,
+        nullable=False,
+        comment="Array of {ward, type, total_beds, available_beds}",
+    )
     specialties: Mapped[list[str]] = mapped_column(
         ARRAY(TEXT),
         default=list,
         nullable=False,
+        comment="Medical specialties offered",
     )
-    capabilities: Mapped[list[str]] = mapped_column(
-        ARRAY(TEXT),
-        default=list,
+    helipad: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
         nullable=False,
+        comment="On-site helipad for air ambulance",
     )
-    helipad: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    cath_lab: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    ecmo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    fhir_endpoint: Mapped[str | None] = mapped_column(String(500), nullable=True)
-    hl7_host: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    hl7_port: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    cath_lab: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        nullable=False,
+        comment="On-site cardiac catheterization lab",
+    )
     diversion_status: Mapped[HospitalDiversion] = mapped_column(
+        Enum(HospitalDiversion, values_callable=lambda x: [e.value for e in x]),
         default=HospitalDiversion.NORMAL,
         nullable=False,
     )
-    diversion_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
-    diversion_updated_at: Mapped[datetime | None] = mapped_column(
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
     )
+    version: Mapped[int] = mapped_column(default=1, nullable=False)
 
     # Relationships
-    created_by_user: Mapped[User | None] = relationship(
-        "User",
-        back_populates="created_hospitals",
-        foreign_keys="Hospital.created_by",
-    )
-    users: Mapped[list[User]] = relationship(
-        "User",
-        back_populates="hospital",
-        foreign_keys="User.hospital_id",
-    )
-    beds: Mapped[list[HospitalBed]] = relationship(
-        "HospitalBed",
-        back_populates="hospital",
-        foreign_keys="HospitalBed.hospital_id",
-        cascade="all, delete-orphan",
-    )
-    dispatches: Mapped[list[Dispatch]] = relationship(
-        "Dispatch",
-        back_populates="hospital",
-        foreign_keys="Dispatch.hospital_id",
-    )
-    incoming_patients: Mapped[list[IncomingPatient]] = relationship(
-        "IncomingPatient",
-        back_populates="hospital",
-        foreign_keys="IncomingPatient.hospital_id",
-    )
-    handovers: Mapped[list[Handover]] = relationship(
-        "Handover",
-        back_populates="hospital",
-        foreign_keys="Handover.hospital_id",
-    )
+    dispatches = relationship("Dispatch", back_populates="hospital", lazy="selectin")
+    beds = relationship("HospitalBed", back_populates="hospital", lazy="selectin")
 
     __table_args__ = (
-        CheckConstraint(
-            "trauma_level BETWEEN 1 AND 5",
-            name="ck_hospitals_trauma_level",
-        ),
-        Index(
-            "idx_hospitals_location",
-            "location",
-            postgresql_using="gist",
-        ),
-        Index("idx_hospitals_trauma_level", "trauma_level"),
-        Index("idx_hospitals_is_active", "is_active"),
-        Index(
-            "idx_hospitals_specialties",
-            "specialties",
-            postgresql_using="gin",
-        ),
-        Index(
-            "idx_hospitals_capabilities",
-            "capabilities",
-            postgresql_using="gin",
-        ),
+        Index("ix_hospitals_trauma_level", "trauma_level"),
+        CheckConstraint("trauma_level >= 1 AND trauma_level <= 5", name="ck_hospitals_trauma_level"),
     )
-
-    def __repr__(self) -> str:
-        return f"<Hospital(id={self.id}, name={self.name}, trauma_level={self.trauma_level})>"
-
-
-# Define partial unique index after class is created
-Index(
-    "ux_hospitals_name_location",
-    Hospital.name,
-    Hospital.location,
-    unique=True,
-    postgresql_where=Hospital.deleted_at.is_(None),
-)
-
-
-class HospitalBed(BaseModel):
-    """Granular bed tracking by ward type."""
-
-    __tablename__ = "hospital_beds"
-
-    hospital_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("hospitals.id", ondelete="CASCADE"),
-        nullable=False,
-    )
-    ward_type: Mapped[WardType] = mapped_column(nullable=False)
-    bed_label: Mapped[str] = mapped_column(String(20), nullable=False)
-    total: Mapped[int] = mapped_column(
-        Integer,
-        default=1,
-        nullable=False,
-    )
-    available: Mapped[int] = mapped_column(
-        Integer,
-        default=1,
-        nullable=False,
-    )
-    status: Mapped[BedStatus] = mapped_column(
-        default=BedStatus.OPERATIONAL,
-        nullable=False,
-    )
-    last_updated_by: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("users.id", ondelete="SET NULL"),
-        nullable=True,
-    )
-
-    # Relationships
-    hospital: Mapped[Hospital] = relationship(
-        "Hospital",
-        back_populates="beds",
-        foreign_keys=[hospital_id],
-    )
-    last_updated_by_user: Mapped[User | None] = relationship(
-        "User",
-        foreign_keys=[last_updated_by],
-    )
-
-    __table_args__ = (
-        CheckConstraint(
-            "total > 0",
-            name="ck_hospital_beds_total_positive",
-        ),
-        CheckConstraint(
-            "available >= 0 AND available <= total",
-            name="ck_hospital_beds_available_range",
-        ),
-        Index(
-            "ux_hospital_beds_hospital_ward_label",
-            "hospital_id",
-            "ward_type",
-            "bed_label",
-            unique=True,
-        ),
-        Index("idx_hospital_beds_hospital_ward", "hospital_id", "ward_type"),
-    )
-
-    def __repr__(self) -> str:
-        return (
-            f"<HospitalBed(id={self.id}, hospital_id={self.hospital_id}, "
-            f"ward={self.ward_type}, available={self.available}/{self.total})>"
-        )

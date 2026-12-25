@@ -31,9 +31,9 @@ export function AmbulanceList({ token, onStatusChange }: AmbulanceListProps) {
     fetchAmbulances()
   }, [fetchAmbulances])
 
-  const handleStatusChange = (id: string, newStatus: string) => {
+  const handleStatusChange = (_id: string, _newStatus: string) => {
     if (!onStatusChange) return
-    onStatusChange(id, newStatus)
+    onStatusChange(_id, _newStatus)
   }
 
   const statusColors: Record<string, string> = {

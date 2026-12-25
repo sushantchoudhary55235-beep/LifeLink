@@ -10,11 +10,9 @@ from __future__ import annotations
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.database import get_db
 from app.core.security import verify_token
 from app.services.websocket_manager import WebSocketManager
 
@@ -29,7 +27,6 @@ manager = WebSocketManager()
 
 
 async def _authenticate(
-    websocket: WebSocket,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
 ) -> str | None:
     """Optional token verification for WebSocket connections.
@@ -54,8 +51,7 @@ async def websocket_endpoint(
     Query parameter ``?topic=ambulances`` selects the channel. Both topics
     are available; ``ambulances`` carries live position + status updates.
     """
-    # Authenticate (optional)
-    role = await _authenticate(websocket, credentials)
+    role = await _authenticate(credentials)
 
     # Determine topic from query param
     topic = websocket.query_params.get("topic", "requests")
@@ -76,12 +72,9 @@ async def websocket_endpoint(
 
 
 @router.get("/ws/status")
-async def ws_status() -> dict:
+async def ws_status() -> dict[str, object]:
     """Return the current number of connected WebSocket clients per topic."""
     return {
-        "topics": {
-            topic: len(conns)
-            for topic, conns in manager._connections.items()
-        },
+        "topics": {topic: len(conns) for topic, conns in manager._connections.items()},
         "total": sum(len(conns) for conns in manager._connections.values()),
     }

@@ -10,7 +10,7 @@ from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision = "004_ambulances_crew"
-down_revision = ("002_core_auth", "003_hospitals_beds")
+down_revision = "002_core_auth"
 branch_labels = None
 depends_on = None
 
@@ -24,8 +24,8 @@ def upgrade() -> None:
         sa.Column("plate", sa.String(20), nullable=False, unique=True),
         sa.Column("call_sign", sa.String(20), nullable=False, unique=True),
         sa.Column("base_station", sa.String(100), nullable=True),
-        sa.Column("status", sa.Enum("available", "assigned", "enroute_scene", "on_scene", "transporting", "at_hospital", "returning", "maintenance", "out_of_service", name="ambulance_status"), nullable=False, server_default="available"),
-        sa.Column("location", postgresql.GEOGRAPHY(geometry_type="POINT", srid=4326), nullable=True),
+        sa.Column("status", sa.Enum("available", "assigned", "enroute_scene", "on_scene", "transporting", "at_hospital", "returning", "maintenance", "out_of_service", name="ambulance_status", create_type=False), nullable=False, server_default="available"),
+        sa.Column("location", postgresql.JSONB(), nullable=True),
         sa.Column("location_updated_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("capabilities", postgresql.ARRAY(sa.Text()), nullable=False, server_default="{}"),
         sa.Column("gps_device_id", sa.String(100), nullable=True),
@@ -44,7 +44,7 @@ def upgrade() -> None:
     # Indexes for ambulances
     op.create_index("idx_ambulances_status", "ambulances", ["status"])
     op.execute("""
-        CREATE INDEX idx_ambulances_location ON ambulances USING GIST (location);
+        CREATE INDEX idx_ambulances_location ON ambulances USING GIN (location);
     """)
     op.create_index("idx_ambulances_base_station", "ambulances", ["base_station"])
     op.execute("""
@@ -61,7 +61,7 @@ def upgrade() -> None:
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
         sa.Column("user_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False),
         sa.Column("license_number", sa.String(50), nullable=True, unique=True),
-        sa.Column("license_type", sa.Enum("EMT", "AEMT", "PARAMEDIC", "RN", "PA", name="license_type"), nullable=True),
+        sa.Column("license_type", sa.Enum("EMT", "AEMT", "PARAMEDIC", "RN", "PA", name="license_type", create_type=False), nullable=True),
         sa.Column("license_expiry", sa.DateTime(timezone=True), nullable=True),
         sa.Column("certifications", postgresql.ARRAY(sa.Text()), nullable=False, server_default="{}"),
         sa.Column("years_experience", sa.Integer(), nullable=False, server_default="0"),
@@ -83,7 +83,7 @@ def upgrade() -> None:
         sa.Column("crew_member_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("crew_members.id", ondelete="CASCADE"), nullable=False),
         sa.Column("shift_start", sa.DateTime(timezone=True), nullable=False),
         sa.Column("shift_end", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("role", sa.Enum("lead", "crew", "driver", "student", name="crew_role"), nullable=False, server_default="crew"),
+        sa.Column("role", sa.Enum("lead", "crew", "driver", "student", name="crew_role", create_type=False), nullable=False, server_default="crew"),
         sa.Column("is_active", sa.Boolean(), nullable=False, server_default="true"),
         sa.Column("cancelled_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("cancelled_by", postgresql.UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True),

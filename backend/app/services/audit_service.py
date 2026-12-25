@@ -6,6 +6,8 @@ hash-chain integrity. Used by mutating endpoints across the platform.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -15,11 +17,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.audit import AuditLog
 from app.models.enums import AuditOperation, UserRole
-import hashlib
-import json
 
 
-def _hash_payload(payload: dict | None) -> str:
+def _hash_payload(payload: dict[str, object] | None) -> str:
     """SHA-256 hash of a redacted payload for audit integrity.
 
     Serializes the payload to canonical JSON (sorted keys) and hashes it.
@@ -28,13 +28,11 @@ def _hash_payload(payload: dict | None) -> str:
     if payload is None:
         raw = b"null"
     else:
-        raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode(
-            "utf-8"
-        )
+        raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
 
 
-async def log_audit_event(
+async def log_audit_event(  # noqa: PLR0913
     session: AsyncSession,
     *,
     action: str,
@@ -48,7 +46,7 @@ async def log_audit_event(
     causation_id: UUID | None = None,
     ip_address: str | None = None,
     user_agent: str | None = None,
-) -> AuditLog:
+) -> AuditLog:  # noqa: PLR0913
     """Persist an immutable audit trail entry.
 
     The entry is hash-chained: *previous_hash* should be the payload_hash

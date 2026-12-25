@@ -16,6 +16,7 @@ Usage::
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from typing import Any
 
@@ -47,10 +48,8 @@ class WebSocketManager:
                 if not conns:
                     del self._connections[topic]
         logger.info("WebSocket disconnected: topic=%s remote=%s", topic, websocket.client)
-        try:
-            await websocket.close()
-        except Exception:
-            pass
+        with contextlib.suppress(Exception):
+            await websocket.close()  # noqa: S113
 
     async def broadcast_to_topic(self, topic: str, message: Any) -> int:
         """Send *message* (JSON-serialisable) to every subscriber of *topic*.

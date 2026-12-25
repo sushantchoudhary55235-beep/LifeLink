@@ -121,4 +121,4 @@ class AmbulanceResponse(BaseModel):
     notes: str | None
     created_by: UUID | None
     created_at: datetime
-    updated_at: datetime
+    updated_at: datetime | None

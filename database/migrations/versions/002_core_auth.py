@@ -10,7 +10,7 @@ from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision = "002_core_auth"
-down_revision = "001_enums"
+down_revision = "003_hospitals_beds"
 branch_labels = None
 depends_on = None
 
@@ -22,7 +22,7 @@ def upgrade() -> None:
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
         sa.Column("email", sa.String(255), nullable=False),
         sa.Column("password_hash", sa.String(255), nullable=False),
-        sa.Column("role", sa.Enum("DISPATCHER", "EMT", "HOSPITAL_STAFF", "ADMIN", "SYSTEM", name="user_role"), nullable=False, server_default="EMT"),
+        sa.Column("role", sa.Enum("DISPATCHER", "EMT", "HOSPITAL_STAFF", "ADMIN", "SYSTEM", name="user_role", create_type=False), nullable=False, server_default="EMT"),
         sa.Column("hospital_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("hospitals.id", ondelete="SET NULL"), nullable=True),
         sa.Column("first_name", sa.String(100), nullable=True),
         sa.Column("last_name", sa.String(100), nullable=True),
@@ -69,8 +69,20 @@ def upgrade() -> None:
 
     op.create_index("idx_service_accounts_active", "service_accounts", ["is_active"])
 
+    # FKs to users (deferred from 003_hospitals_beds, which runs before this revision)
+    op.execute("""
+        ALTER TABLE hospitals ADD CONSTRAINT fk_hospitals_created_by
+        FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL;
+    """)
+    op.execute("""
+        ALTER TABLE hospital_beds ADD CONSTRAINT fk_hospital_beds_last_updated_by
+        FOREIGN KEY (last_updated_by) REFERENCES users (id) ON DELETE SET NULL;
+    """)
+
 
 def downgrade() -> None:
+    op.execute("ALTER TABLE hospital_beds DROP CONSTRAINT IF EXISTS fk_hospital_beds_last_updated_by;")
+    op.execute("ALTER TABLE hospitals DROP CONSTRAINT IF EXISTS fk_hospitals_created_by;")
     op.drop_index("idx_service_accounts_active", table_name="service_accounts")
     op.drop_table("service_accounts")
     op.drop_index("idx_users_role", table_name="users")

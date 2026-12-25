@@ -1,4 +1,5 @@
 """Core package exports."""
+
 from app.core.config import settings
 from app.core.database import (
     async_session_factory,

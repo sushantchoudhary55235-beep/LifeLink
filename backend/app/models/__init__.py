@@ -29,8 +29,9 @@ from app.models.enums import (
     UserRole,
     WardType,
 )
+from app.models.hospital_beds import HospitalBed
 from app.models.hospital_workflow import Handover, IncomingPatient
-from app.models.hospitals import Hospital, HospitalBed
+from app.models.hospitals import Hospital
 from app.models.users import ServiceAccount, User
 
 __all__ = [

@@ -1,27 +1,40 @@
 """LifeLink FastAPI application entry point."""
 
+import asyncio
+import logging
+
+# asyncpg on Windows requires the Selector event loop; set it once at startup,
+# before any database import (the engine is created at import time).
+if asyncio.get_event_loop_policy().__class__.__name__.startswith("WindowsProactor"):
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.v1 import (
+    ambulances,
+    auth,
+    dispatch,
+    dispatches,
+    emergency_requests,
+    health,
+    hospitals,
+    users,
+    websocket,
+)
 from app.core.config import settings
-from app.core.database import close_db, init_db
+from app.core.database import close_db
 
-from app.api.v1 import health
-from app.api.v1 import auth
-from app.api.v1 import users
-from app.api.v1 import ambulances
-from app.api.v1 import hospitals
-from app.api.v1 import emergency_requests
-from app.api.v1 import dispatches
-from app.api.v1 import websocket
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """Application lifespan hook."""
-    await init_db()
+    # NOTE: Schema via Alembic only. Remove init_db() from production lifespan.
     yield
     await close_db()
 
@@ -49,10 +62,11 @@ app.include_router(ambulances.router, prefix="/api/v1", tags=["ambulances"])
 app.include_router(hospitals.router, prefix="/api/v1", tags=["hospitals"])
 app.include_router(emergency_requests.router, prefix="/api/v1", tags=["emergency-requests"])
 app.include_router(dispatches.router, prefix="/api/v1", tags=["dispatches"])
+app.include_router(dispatch.router, prefix="/api/v1", tags=["dispatch"])
 app.include_router(websocket.router, tags=["websocket"])
 
 
 @app.get("/health", tags=["health"])
-async def root_health():
+async def root_health() -> dict[str, str]:
     """Simple health check at root."""
     return {"status": "ok", "service": settings.APP_NAME}

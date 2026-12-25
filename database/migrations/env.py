@@ -1,19 +1,20 @@
 """Alembic environment configuration."""
 import asyncio
+import os
 import sys
 from logging.config import fileConfig
 from pathlib import Path
 
+from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-from alembic import context
-
-# Add backend to path for model imports
-sys.path.append(str(Path(__file__).parent.parent.parent / "backend"))
+# Add backend to path for model imports and the connect_args helper
+_backend_root = str(Path(__file__).parent.parent.parent / "backend")sys.path.insert(0, _backend_root)sys.path.insert(0, str(Path(__file__).parent.parent))  # database root
 
 # Import models for autogenerate
+from app.core.connect_args import build_connect_args  # noqa: E402
 from app.models import Base  # noqa: E402
 
 # this is the Alembic Config object
@@ -29,7 +30,6 @@ target_metadata = Base.metadata
 
 def get_url() -> str:
     """Get database URL from environment or config."""
-    import os
     return os.getenv(
         "DATABASE_URL",
         "postgresql+asyncpg://lifelink:lifelink@localhost:5432/lifelink",
@@ -71,12 +71,14 @@ def do_run_migrations(connection: Connection) -> None:
 async def run_async_migrations() -> None:
     """Run migrations in async mode."""
     configuration = config.get_section(config.config_ini_section)
-    configuration["sqlalchemy.url"] = get_url()
+    url = get_url()
+    configuration["sqlalchemy.url"] = url
 
     connectable = async_engine_from_config(
         configuration,
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=build_connect_args(url),
     )
 
     async with connectable.connect() as connection:

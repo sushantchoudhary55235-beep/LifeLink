@@ -22,7 +22,7 @@ def upgrade() -> None:
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
         sa.Column("name", sa.String(200), nullable=False),
         sa.Column("address", sa.String(500), nullable=True),
-        sa.Column("location", postgresql.GEOGRAPHY(geometry_type="POINT", srid=4326), nullable=False),
+        sa.Column("location", postgresql.JSONB(), nullable=False),
         sa.Column("phone", sa.String(20), nullable=True),
         sa.Column("fax", sa.String(20), nullable=True),
         sa.Column("email", sa.String(255), nullable=True),
@@ -36,19 +36,19 @@ def upgrade() -> None:
         sa.Column("hl7_host", sa.String(255), nullable=True),
         sa.Column("hl7_port", sa.Integer(), nullable=True),
         sa.Column("is_active", sa.Boolean(), nullable=False, server_default="true"),
-        sa.Column("diversion_status", sa.Enum("normal", "partial", "full", name="hospital_diversion"), nullable=False, server_default="normal"),
+        sa.Column("diversion_status", sa.Enum("normal", "partial", "full", name="hospital_diversion", create_type=False), nullable=False, server_default="normal"),
         sa.Column("diversion_reason", sa.Text(), nullable=True),
         sa.Column("diversion_updated_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.Column("deleted_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("created_by", postgresql.UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True),
+        sa.Column("created_by", postgresql.UUID(as_uuid=True), nullable=True),
         sa.Column("version", sa.Integer(), nullable=False, server_default="1"),
     )
 
-    # Indexes for hospitals
+    # FK to users is added in 002_core_auth (users table does not exist yet here)
     op.execute("""
-        CREATE INDEX idx_hospitals_location ON hospitals USING GIST (location);
+        CREATE INDEX idx_hospitals_location ON hospitals USING GIN (location);
     """)
     op.create_index("idx_hospitals_trauma_level", "hospitals", ["trauma_level"])
     op.create_index("idx_hospitals_is_active", "hospitals", ["is_active"])
@@ -73,13 +73,13 @@ def upgrade() -> None:
         "hospital_beds",
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
         sa.Column("hospital_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("hospitals.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("ward_type", sa.Enum("ED", "TRAUMA", "ICU", "CCU", "PICU", "NICU", "MED_SURG", "PSYCH", "BURN", "STEP_DOWN", name="ward_type"), nullable=False),
+        sa.Column("ward_type", sa.Enum("ED", "TRAUMA", "ICU", "CCU", "PICU", "NICU", "MED_SURG", "PSYCH", "BURN", "STEP_DOWN", name="ward_type", create_type=False), nullable=False),
         sa.Column("bed_label", sa.String(20), nullable=False),
         sa.Column("total", sa.Integer(), nullable=False, server_default="1"),
         sa.Column("available", sa.Integer(), nullable=False, server_default="1"),
         sa.Column("occupied", sa.Integer(), sa.Computed("total - available", persisted=True), nullable=False),
-        sa.Column("status", sa.Enum("operational", "maintenance", "isolated", "staffed", "unstaffed", name="bed_status"), nullable=False, server_default="operational"),
-        sa.Column("last_updated_by", postgresql.UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True),
+        sa.Column("status", sa.Enum("operational", "maintenance", "isolated", "staffed", "unstaffed", name="bed_status", create_type=False), nullable=False, server_default="operational"),
+        sa.Column("last_updated_by", postgresql.UUID(as_uuid=True), nullable=True),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.Column("version", sa.Integer(), nullable=False, server_default="1"),

@@ -7,7 +7,6 @@ used by the emergency request API endpoints.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -26,22 +25,27 @@ logger = logging.getLogger(__name__)
 # State machine
 # ---------------------------------------------------------------------------
 
+
 def allowed_transitions(status: RequestStatus) -> list[RequestStatus]:
     """Return every status this request can move to from *status*."""
     return _TRANSITIONS.get(status, [])
+
 
 def can_cancel(status: RequestStatus) -> bool:
     """Any non-terminal request can be cancelled by an authorized actor."""
     return status not in _TERMINAL_STATUSES
 
+
 def is_terminal(status: RequestStatus) -> bool:
     return status in _TERMINAL_STATUSES
+
 
 # ---------------------------------------------------------------------------
 # Service
 # ---------------------------------------------------------------------------
 
-async def create_request(
+
+async def create_request(  # noqa: PLR0913
     session: AsyncSession,
     priority: RequestPriority,
     location_lng: float,
@@ -56,7 +60,9 @@ async def create_request(
     requester_id: UUID | None = None,
     idempotency_key: UUID | None = None,
     actor_id: UUID | None = None,
-) -> EmergencyRequest:
+    triage_score: float | None = None,
+    status: RequestStatus | None = None,
+) -> EmergencyRequest:  # noqa: PLR0913
     """Persist a new emergency request and return it.
 
     Raises:
@@ -65,19 +71,20 @@ async def create_request(
     if idempotency_key is not None:
         existing = await session.execute(
             select(EmergencyRequest).where(
-                EmergencyRequest.id == idempotency_key,
+                EmergencyRequest.idempotency_key == idempotency_key,
                 EmergencyRequest.deleted_at.is_(None),
             )
         )
-        if existing.scalar_one_or_none() is not None:
+        existing_request = existing.scalar_one_or_none()
+        if existing_request is not None:
             raise DuplicateRequestError(
                 detail=f"A request with idempotency key {idempotency_key} already exists",
-                existing_id=idempotency_key,
+                existing_id=existing_request.id,
             )
 
     request = EmergencyRequest(
         priority=priority,
-        status=RequestStatus.PENDING,
+        status=status or RequestStatus.PENDING,
         location=_build_point(location_lng, location_lat),
         address_text=address_text,
         patient_info={
@@ -87,11 +94,11 @@ async def create_request(
             "symptoms": symptoms,
             "is_dead_unresponsive": is_dead_unresponsive,
         },
-        is_dead_unresponsive=is_dead_unresponsive,
         requester_id=requester_id,
-        created_by=actor_id,
-        cancelled_at=None,
+        triage_score=triage_score,
+        idempotency_key=idempotency_key,
         cancelled_by=None,
+        cancelled_at=None,
         cancellation_reason=None,
         cancellation_note=None,
     )
@@ -102,8 +109,8 @@ async def create_request(
         "Request created: id=%s priority=%s lat=%.5f lng=%.5f",
         request.id,
         request.priority,
-        request.location_lat,
-        request.location_lng,
+        location_lat,
+        location_lng,
     )
 
     # Audit trail entry (no previous hash for a newly created resource)
@@ -118,7 +125,7 @@ async def create_request(
     return request
 
 
-async def update_request(
+async def update_request(  # noqa: PLR0913
     session: AsyncSession,
     request_id: UUID,
     *,
@@ -131,7 +138,7 @@ async def update_request(
     cancellation_reason: CancellationReason | None = None,
     cancellation_note: str | None = None,
     actor_id: UUID | None = None,
-) -> EmergencyRequest:
+) -> EmergencyRequest:  # noqa: PLR0913
     """Apply the allowed updates on an existing request.
 
     Status transitions go through the state machine via :func:`transition_request`.
@@ -228,16 +235,18 @@ async def list_requests(
     offset: int = 0,
 ) -> list[EmergencyRequest]:
     """Return active (non-deleted) requests, optionally filtered."""
-    stmt = select(EmergencyRequest).where(
-        EmergencyRequest.deleted_at.is_(None)
-    )
+    stmt = select(EmergencyRequest).where(EmergencyRequest.deleted_at.is_(None))
     if status is not None:
         stmt = stmt.where(EmergencyRequest.status == status)
     if priority is not None:
         stmt = stmt.where(EmergencyRequest.priority == priority)
-    stmt = stmt.order_by(
-        EmergencyRequest.created_at.desc(),
-    ).limit(limit).offset(offset)
+    stmt = (
+        stmt.order_by(
+            EmergencyRequest.created_at.desc(),
+        )
+        .limit(limit)
+        .offset(offset)
+    )
     result = await session.execute(stmt)
     return list(result.scalars().all())
 
@@ -250,6 +259,7 @@ async def get_request(session: AsyncSession, request_id: UUID) -> EmergencyReque
 # ---------------------------------------------------------------------------
 # Internals
 # ---------------------------------------------------------------------------
+
 
 async def _get_request(session: AsyncSession, request_id: UUID) -> EmergencyRequest:
     result = await session.execute(
@@ -264,27 +274,24 @@ async def _get_request(session: AsyncSession, request_id: UUID) -> EmergencyRequ
     return request
 
 
-def _build_point(lng: float, lat: float) -> Any:
-    """Build a GeoAlchemy Geography point from WGS84 coordinates.
+def _build_point(lng: float, lat: float) -> dict[str, Any]:
+    """Build a GeoJSON Point from WGS84 coordinates.
 
-    Returns a Geography column instance with EWKT text. At save time
-    SQLAlchemy/GeoAlchemy will serialize it for PostGIS.
+    Returns a dict in GeoJSON format: {"type": "Point", "coordinates": [lon, lat]}
     """
-    from geoalchemy2 import Geography
-
-    wkt = f"POINT({lng} {lat})"
-    return Geography(
-        geometry_type="POINT",
-        srid=4326,
-        text=f"SRID=4326;{wkt}",
-    )
+    return {
+        "type": "Point",
+        "coordinates": [lng, lat],
+    }
 
 
 # State machine definition (immutable, module-level).
-_TERMINAL_STATUSES = frozenset({
-    RequestStatus.CLOSED,
-    RequestStatus.CANCELLED,
-})
+_TERMINAL_STATUSES = frozenset(
+    {
+        RequestStatus.CLOSED,
+        RequestStatus.CANCELLED,
+    }
+)
 
 _TRANSITIONS: dict[RequestStatus, list[RequestStatus]] = {
     RequestStatus.PENDING: [

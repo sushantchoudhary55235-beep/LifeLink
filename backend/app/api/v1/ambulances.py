@@ -12,13 +12,12 @@ from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.errors import NotFoundError
 from app.core.security import verify_token
 from app.models import Ambulance
 from app.models.enums import AmbulanceStatus
@@ -30,31 +29,13 @@ from app.schemas.ambulance import (
 from app.services.audit_service import get_latest_audit_hash, log_audit_event
 from app.services.request_service import _build_point
 
-
-def _location_coords(geography):
-    """Extract lng, lat from a GeoAlchemy Geography column.
-
-    Tries shapely first; falls back to parsing the WKT text.
-    """
-    try:
-        from geoalchemy2.shape import to_shape
-        geom = to_shape(geography)
-        return (geom.x, geom.y)
-    except Exception:
-        pass
-
-    import re
-    text = getattr(geography, "text", "")
-    m = re.search(r"POINT\(([-\d.]+)\s([-\d.]+)\)", text or "")
-    if m:
-        return (float(m.group(1)), float(m.group(2)))
-    raise ValueError(f"Cannot parse geography coordinates: {text!r}")
-
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
 bearer = HTTPBearer(auto_error=False)
+
+_COORD_MIN = 2
 
 
 async def _optional_user(
@@ -73,13 +54,23 @@ async def _optional_user(
     return (UUID(user_id), role)
 
 
+def _location_coords(
+    geography: dict[str, object] | None,
+) -> tuple[float | None, float | None]:
+    """Extract lng, lat from a location dict or None."""
+    if geography is None:
+        return (None, None)
+    coords = geography.get("coordinates")
+    if coords is None or not isinstance(coords, list) or len(coords) < 2:  # noqa: PLR2004, TRY003
+        raise ValueError("Invalid location: missing coordinates")  # noqa: TRY003
+    lng = float(coords[0])
+    lat = float(coords[1])
+    return (lng, lat)
+
+
 def _to_response(ambulance: Ambulance) -> AmbulanceResponse:
     """Map an Ambulance model to the public response schema."""
-    location_lng, location_lat = (
-        _location_coords(ambulance.location)
-        if ambulance.location is not None
-        else (None, None)
-    )
+    location_lng, location_lat = _location_coords(ambulance.location)
     return AmbulanceResponse(
         id=ambulance.id,
         vehicle_id=ambulance.vehicle_id,
@@ -144,7 +135,9 @@ async def create_ambulance(
     await session.refresh(ambulance)
 
     logger.info(
-        "Ambulance created: id=%s call_sign=%s", ambulance.id, ambulance.call_sign
+        "Ambulance created: id=%s call_sign=%s",
+        ambulance.id,
+        ambulance.call_sign,
     )
 
     await log_audit_event(
@@ -192,9 +185,7 @@ async def get_ambulance(
 ) -> AmbulanceResponse:
     """Return a single ambulance by ID."""
     result = await session.execute(
-        select(Ambulance).where(
-            Ambulance.id == ambulance_id, Ambulance.is_active.is_(True)
-        )
+        select(Ambulance).where(Ambulance.id == ambulance_id, Ambulance.is_active.is_(True))
     )
     ambulance = result.scalar_one_or_none()
     if ambulance is None:
@@ -211,12 +202,12 @@ async def get_ambulance(
     responses={404: {"model": AmbulanceResponse}},
     tags=["ambulances"],
 )
-async def update_ambulance(
+async def update_ambulance(  # noqa: PLR0912, PLR0915
     ambulance_id: UUID,
     body: AmbulanceUpdate,
     session: AsyncSession = Depends(get_db),
     actor: tuple[UUID | None, str | None] = Depends(_optional_user),
-) -> AmbulanceResponse:
+) -> AmbulanceResponse:  # noqa: PLR0912, PLR0915
     """Update mutable fields on an existing ambulance."""
     actor_id, actor_role = actor
     if actor_id is None:
@@ -226,9 +217,7 @@ async def update_ambulance(
         )
 
     result = await session.execute(
-        select(Ambulance).where(
-            Ambulance.id == ambulance_id, Ambulance.is_active.is_(True)
-        )
+        select(Ambulance).where(Ambulance.id == ambulance_id, Ambulance.is_active.is_(True))
     )
     ambulance = result.scalar_one_or_none()
     if ambulance is None:
@@ -262,28 +251,42 @@ async def update_ambulance(
 
     # Location update
     if body.location_lng is not None or body.location_lat is not None:
-        lng = body.location_lng if body.location_lng is not None else ambulance.location_lat  # type: ignore[assignment]
-        lat = body.location_lat if body.location_lat is not None else ambulance.location_lng  # type: ignore[assignment]
+        if body.location_lng is not None:
+            lng = body.location_lng
+        else:
+            current_lng, _ = _location_coords(ambulance.location)
+            if current_lng is None:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Current ambulance location is missing longitude",
+                )
+            lng = current_lng
+        if body.location_lat is not None:
+            lat = body.location_lat
+        else:
+            _, current_lat = _location_coords(ambulance.location)
+            if current_lat is None:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Current ambulance location is missing latitude",
+                )
+            lat = current_lat
         ambulance.location = _build_point(lng, lat)
         ambulance.location_updated_at = datetime.now(UTC)
 
     # Status transition
     if body.status is not None:
-        if body.status not in _AMBULANCE_TRANSITIONS.get(ambulance.status, []):
+        if body.status not in AMBULANCE_TRANSITIONS.get(ambulance.status, []):
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=(
-                    f"Cannot transition ambulance from {ambulance.status} to {body.status}"
-                ),
+                detail=(f"Cannot transition ambulance from {ambulance.status} to {body.status}"),
             )
         ambulance.status = body.status
 
     await session.commit()
     await session.refresh(ambulance)
 
-    logger.info(
-        "Ambulance updated: id=%s status=%s", ambulance.id, ambulance.status
-    )
+    logger.info("Ambulance updated: id=%s status=%s", ambulance.id, ambulance.status)
 
     previous = await get_latest_audit_hash(session, "ambulances", ambulance_id)
     await log_audit_event(
@@ -318,9 +321,7 @@ async def deactivate_ambulance(
             detail="Deactivation requires authentication",
         )
 
-    result = await session.execute(
-        select(Ambulance).where(Ambulance.id == ambulance_id)
-    )
+    result = await session.execute(select(Ambulance).where(Ambulance.id == ambulance_id))
     ambulance = result.scalar_one_or_none()
     if ambulance is None:
         raise HTTPException(

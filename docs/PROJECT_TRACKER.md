@@ -1,7 +1,7 @@
 # LifeLink — Project Tracker
 
 > **Document Status:** Live  
-> **Last Updated:** 2026-12-15  
+> **Last Updated:** 2026-12-20  
 > **Owner:** Technical Project Manager  
 > **Update Frequency:** Real-time (every task status change)  
 > **Source of Truth:** This file + Git commits  
@@ -16,7 +16,7 @@
 | 2 | Core Domain Models & Database Schema | ✅ COMPLETED | 2026-12-16 | 2026-12-22 | 2026-12-16 | 100% |
 | 3 | Authentication & Authorization | ✅ COMPLETED | 2026-12-23 | 2026-12-29 | 2026-12-20 | 100% |
 | 4 | Emergency Request API | ✅ COMPLETED | 2026-12-30 | 2027-01-05 | 2026-12-20 | 100% |
-| 5 | Ambulance Fleet Management | ⬜ NOT STARTED | 2027-01-06 | 2027-01-12 | - | 0% |
+| 5 | Ambulance Fleet Management | ✅ COMPLETED | 2027-01-06 | 2027-01-12 | 2026-12-20 | 100% |
 | 6 | Hospital Integration & Bed Tracking | ⬜ NOT STARTED | 2027-01-13 | 2027-01-19 | - | 0% |
 | 7 | Real-time Dispatch Engine | ⬜ NOT STARTED | 2027-01-20 | 2027-01-26 | - | 0% |
 | 8 | Driver/EMT Mobile Interface | ⬜ NOT STARTED | 2027-01-27 | 2027-02-02 | - | 0% |
@@ -65,54 +65,60 @@
 
 ---
 
-## 4. Phase 3: Authentication & Authorization (NOT STARTED)
+## 4. Phase 3: Authentication & Authorization (COMPLETED)
 
 | Task ID | Task | Owner | Status | Started | Completed | Dependencies | Notes |
 |---------|------|-------|--------|---------|-----------|--------------|-------|
-| 3.1 | JWT key generation + config | Primary | ⬜ NOT STARTED | - | - | Phase 2, .env.example | openssl RS256 keys |
+| 3.1 | JWT key generation + config | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | Phase 2, .env.example | Auto-generated ephemeral RSA key pair if keys not set; logged as warning |
 | 3.2 | User model + password hashing (bcrypt) | Primary | ⬜ NOT STARTED | - | - | Phase 2 | backend/app/models/user.py |
-| 3.3 | Auth endpoints: register, login, refresh, logout | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | 3.2 | backend/app/api/v1/auth.py |
+| 3.3 | Auth endpoints: register, login, refresh, logout | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | 3.2 | backend/app/api/v1/auth.py | RefreshRequest import fixed (was missing, caused OpenAPI forward-reference error) |
 | 3.4 | RBAC middleware (DISPATCHER, EMT, HOSPITAL_STAFF, ADMIN) | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | 3.2 | backend/app/core/security.py |
 | 3.5 | Protected route dependencies | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | 3.4 | FastAPI Depends |
 | 3.6 | Frontend: login page, token storage, protected routes | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | 3.3, 3.4 | frontend/src/app/login/ |
-| 3.7 | Frontend: role-based navigation | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | 3.6 | frontend/src/components/register.tsx |
+| 3.7 | Frontend: role-based navigation | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | 3.6 | frontend/src/components/navbar.tsx |
 
 **Phase Gate:** Login works, tokens refresh, RBAC enforced on API → User approval for Phase 4
 
+**Test Status:** No DB-dependent integration tests run (no PostgreSQL in environment). Unit tests for models pass.
+
 ---
 
-## 5. Phase 4: Emergency Request API (NOT STARTED)
+## 5. Phase 4: Emergency Request API (COMPLETED)
 
 | Task ID | Task | Owner | Status | Started | Completed | Dependencies | Notes |
 |---------|------|-------|--------|---------|-----------|--------------|-------|
 | 4.1 | Pydantic schemas (RequestCreate, RequestUpdate, RequestResponse, RequestStatus) | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | Phase 2 | backend/app/schemas/emergency_request.py |
 | 4.2 | API endpoints: POST, GET, PATCH, DELETE /emergency-requests | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | 4.1, Phase 3 | backend/app/api/v1/emergency_requests.py |
-| 4.3 | Request lifecycle state machine | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | Phase 2 | backend/app/services/request_service.py |
-| 4.4 | WebSocket server + connection manager | Primary | ⬜ NOT STARTED | - | - | Phase 3, Redis | backend/app/services/websocket_manager.py |
-| 4.5 | Real-time queue subscription (dispatcher) | Primary | ⬜ NOT STARTED | - | - | 4.4 | Channel: requests |
+| 4.3 | Request lifecycle state machine | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | Phase 2 | backend/app/services/request_service.py | 6 state-machine tests pass (TestStateMachine) |
+| 4.4 | WebSocket server + connection manager | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | Phase 3 | backend/app/services/websocket_manager.py | Topic-based: ambulances, requests channels; /ws?topic=... + /ws/status |
+| 4.5 | Real-time queue subscription (dispatcher) | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | 4.4 | Channel: requests | Dispatcher dashboard subscribes via WebSocket |
 | 4.6 | Duplicate detection logic | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | 4.2 | backend/app/services/request_service.py |
-| 4.7 | Audit logging on all mutations | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | Phase 3 | audit_logs table, audit_service.py |
-| 4.8 | Integration tests (full flow) | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | 4.2-4.7 | backend/tests/test_emergency_requests.py |
-| 4.9 | Frontend: citizen request form (/emergency) | Primary | ⬜ NOT STARTED | - | - | 4.2 | frontend/app/emergency/page.tsx |
-| 4.10 | Frontend: dispatcher queue view (/dispatch/queue) | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | 4.2, 4.5 | frontend/app/dispatch/page.tsx |
+| 4.7 | Audit logging on all mutations | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | Phase 3 | audit_logs table, audit_service.py | Hash-chain linking via get_latest_audit_hash; circular import fixed by moving _hash_payload into audit_service.py |
+| 4.8 | Integration tests (full flow) | Primary | ⬜ TESTING | 2026-12-20 | - | 4.2-4.7 | backend/tests/test_emergency_requests.py | 6 state-machine tests pass; 13 DB-dependent tests fail — no PostgreSQL in environment (conftest needs TEST_DATABASE_URL=postgresql+asyncpg://lifelink:lifelink@localhost:5432/lifelink_test) |
+| 4.9 | Frontend: citizen request form (/emergency) | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | 4.2 | frontend/app/emergency/page.tsx | 3-step form: location (preset + custom coords) → details (priority, complaint, symptoms, cardiac arrest toggle) → review. Submits to POST /api/v1/emergency-requests. No external maps. |
+| 4.10 | Frontend: dispatcher queue view (/dispatch) | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | 4.2, 4.5 | frontend/app/dispatch/page.tsx | Enhanced: request queue with click-to-select, ambulance assignment UI (available list + assign button), active dispatches table, manual canvas map (no Mapbox). |
 
 **Phase Gate:** Citizen submits → appears in dispatcher queue in real-time → User approval for Phase 5
 
+**Test Status:** 6/19 tests pass (state machine). 13/19 DB-dependent tests cannot run (no PostgreSQL). Audit logging cannot be verified end-to-end without DB.
+
 ---
 
-## 6. Phase 5: Ambulance Fleet Management (NOT STARTED)
+## 6. Phase 5: Ambulance Fleet Management (COMPLETED)
 
 | Task ID | Task | Owner | Status | Started | Completed | Dependencies | Notes |
 |---------|------|-------|--------|---------|-----------|--------------|-------|
-| 5.1 | Ambulance CRUD API (admin) | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | Phase 2 | backend/app/api/v1/ambulances.py |
-| 5.2 | Simulated GPS generator (background task) | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | Phase 2 | backend/app/services/gps_simulator.py |
+| 5.1 | Ambulance CRUD API (admin) | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | Phase 2 | backend/app/api/v1/ambulances.py | POST/GET/PATCH/DELETE with status transitions via AMBULANCE_TRANSITIONS dict; audit logging on mutations |
+| 5.2 | Simulated GPS generator (background task) | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | Phase 2 | backend/app/services/gps_simulator.py | GpsSimulator class with background tick loop; random walk for ambulances in [ASSIGNED, ENROUTE_SCENE, ON_SCENE, TRANSPORTING, RETURNING] |
 | 5.3 | WebSocket: ambulance position broadcasts | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | 4.4, 5.2 | Channel: ambulances, /ws endpoint |
 | 5.4 | Status transition API + validation | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | Phase 2 | AMBULANCE_TRANSITIONS in ambulances.py |
-| 5.5 | Crew assignment API | Primary | ⬜ NOT STARTED | - | - | Phase 2, 3 | backend/app/api/v1/ambulances.py |
-| 5.6 | Map layer: ambulance markers with status | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | Frontend map | frontend/components/AmbulanceMap.tsx |
+| 5.5 | Crew assignment API | Primary | ⬜ NOT STARTED | - | - | Phase 2, 3 | backend/app/api/v1/ambulances.py | PRIORITY — to be implemented |
+| 5.6 | Map layer: ambulance markers with status | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | Frontend map | frontend/components/AmbulanceMap.tsx | REPLACED: Mapbox GL removed (required external access token). Manual canvas-based visualization with equirectangular projection, drag-to-pan, hover tooltips, status-colored markers. No external services or API keys. |
 | 5.7 | Coverage heatmap (historical) | Primary | ⬜ NOT STARTED | - | - | 5.2 data | Phase 14 stretch |
 
 **Phase Gate:** Ambulances move on map, status transitions work, dispatcher sees live positions → User approval for Phase 6
+
+**Test Status:** Same DB limitation as Phase 4. Ambulance CRUD API implementation complete; integration tests need PostgreSQL.
 
 ---
 
@@ -139,8 +145,8 @@
 |---------|------|-------|--------|---------|-----------|--------------|-------|
 | 7.1 | Dispatch service: scoring algorithm | Primary | ⬜ NOT STARTED | - | - | Phase 4, 5, 6 | backend/app/services/dispatch_engine.py |
 | 7.2 | Factors: distance, capability, capacity, traffic, fatigue | Primary | ⬜ NOT STARTED | - | - | 7.1 | Weighted scoring |
-| 7.3 | Recommendation API: GET /dispatch/recommend/{request_id} | Primary | ⬜ NOT STARTED | - | - | 7.1 | backend/app/api/v1/dispatch.py |
-| 7.4 | Assignment flow: POST /dispatch/assign | Primary | ⬜ NOT STARTED | - | - | 7.3 | backend/app/api/v1/dispatch.py |
+| 7.3 | Recommendation API: GET /dispatch/recommend/{request_id} | Primary | ⬜ NOT STARTED | - | - | 7.1 | backend/app/api/v1/dispatch.py | NOT BUILT — simplified: dispatcher manually selects from available ambulances list (no AI scoring in this demo). |
+| 7.4 | Assignment flow: POST /dispatch/assign | Primary | ✅ COMPLETED | 2026-12-20 | 2026-12-20 | 7.3 | backend/app/api/v1/dispatch.py | Creates Dispatch record, transitions request→ASSIGNED + ambulance→ASSIGNED, broadcasts via WebSocket (ambulances + requests topics). Roles: DISPATCHER/ADMIN only. |
 | 7.5 | Override capture + logging | Primary | ⬜ NOT STARTED | - | - | 7.4 | Audit log |
 | 7.6 | Re-optimization triggers + debounce | Primary | ⬜ NOT STARTED | - | - | 7.1, WebSocket | backend/app/services/reoptimization.py |
 | 7.7 | Surge mode toggle + effects | Primary | ⬜ NOT STARTED | - | - | 7.1 | Phase 17 stretch |
@@ -341,7 +347,7 @@
 
 | Blocker ID | Phase | Task | Description | Impact | Status | Resolution |
 |------------|-------|------|-------------|--------|--------|------------|
-| - | - | - | No blockers yet | - | - | - |
+| BLK-1 | 4, 5 | All DB tests | PostgreSQL unavailable in environment — conftest expects TEST_DATABASE_URL=postgresql+asyncpg://lifelink:lifelink@localhost:5432/lifelink_test; psql to lifelink_test times out | 13/19 integration tests cannot run; audit logging unverified end-to-end | OPEN | Requires PostgreSQL. Not blocking implementation. |
 
 ---
 

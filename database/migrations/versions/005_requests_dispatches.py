@@ -20,9 +20,9 @@ def upgrade() -> None:
     op.create_table(
         "emergency_requests",
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
-        sa.Column("priority", sa.Enum("critical", "urgent", "standard", "low", name="request_priority"), nullable=False),
-        sa.Column("status", sa.Enum("pending", "assigned", "enroute_scene", "on_scene", "transporting", "at_hospital", "closed", "cancelled", name="request_status"), nullable=False, server_default="pending"),
-        sa.Column("location", postgresql.GEOGRAPHY(geometry_type="POINT", srid=4326), nullable=False),
+        sa.Column("priority", sa.Enum("critical", "urgent", "standard", "low", name="request_priority", create_type=False), nullable=False),
+        sa.Column("status", sa.Enum("pending", "assigned", "enroute_scene", "on_scene", "transporting", "at_hospital", "closed", "cancelled", name="request_status", create_type=False), nullable=False, server_default="pending"),
+        sa.Column("location", postgresql.JSONB(), nullable=False),
         sa.Column("address", sa.String(500), nullable=True),
         sa.Column("patient_info", postgresql.JSONB(), nullable=False, server_default="{}"),
         sa.Column("caller_info", postgresql.JSONB(), nullable=False, server_default="{}"),
@@ -37,7 +37,7 @@ def upgrade() -> None:
 
     # Indexes for emergency_requests
     op.execute("""
-        CREATE INDEX idx_emergency_requests_location ON emergency_requests USING GIST (location);
+        CREATE INDEX idx_emergency_requests_location ON emergency_requests USING GIN (location);
     """)
     op.create_index("idx_emergency_requests_priority_status", "emergency_requests", ["priority", "status"])
     op.create_index("idx_emergency_requests_created_at", "emergency_requests", ["created_at"])
@@ -56,7 +56,7 @@ def upgrade() -> None:
         sa.Column("request_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("emergency_requests.id", ondelete="RESTRICT"), unique=True, nullable=False),
         sa.Column("ambulance_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("ambulances.id", ondelete="RESTRICT"), nullable=False),
         sa.Column("hospital_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("hospitals.id", ondelete="SET NULL"), nullable=True),
-        sa.Column("status", sa.Enum("assigned", "enroute_scene", "on_scene", "transporting", "at_hospital", "completed", "cancelled", name="dispatch_status"), nullable=False, server_default="assigned"),
+        sa.Column("status", sa.Enum("ASSIGNED", "ENROUTE_SCENE", "ON_SCENE", "TRANSPORTING", "AT_HOSPITAL", "COMPLETED", "CANCELLED", name="dispatch_status", create_type=False), nullable=False, server_default="ASSIGNED"),
         sa.Column("assigned_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.Column("enroute_scene_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("on_scene_at", sa.DateTime(timezone=True), nullable=True),
@@ -66,8 +66,8 @@ def upgrade() -> None:
         sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("cancelled_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("cancelled_by", postgresql.UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True),
-        sa.Column("cancellation_reason", sa.Enum("duplicate", "false_alarm", "patient_refused", "handled_by_other", "other", name="cancellation_reason"), nullable=True),
-        sa.Column("override_reason", sa.Enum("local_knowledge", "traffic", "crew_preference", "hospital_relationship", "other", name="override_reason"), nullable=True),
+        sa.Column("cancellation_reason", sa.Enum("duplicate", "false_alarm", "patient_refused", "handled_by_other", "other", name="cancellation_reason", create_type=False), nullable=True),
+        sa.Column("override_reason", sa.Enum("local_knowledge", "traffic", "crew_preference", "hospital_relationship", "other", name="override_reason", create_type=False), nullable=True),
         sa.Column("override_notes", sa.Text(), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
@@ -81,13 +81,25 @@ def upgrade() -> None:
     op.execute("""
         ALTER TABLE dispatches ADD CONSTRAINT ck_dispatches_status_timestamps
         CHECK (
-            (status = 'assigned' AND enroute_scene_at IS NULL AND on_scene_at IS NULL AND departed_scene_at IS NULL AND arrived_hospital_at IS NULL AND handover_completed_at IS NULL AND completed_at IS NULL) OR
-            (status = 'enroute_scene' AND enroute_scene_at IS NOT NULL AND on_scene_at IS NULL AND departed_scene_at IS NULL AND arrived_hospital_at IS NULL AND handover_completed_at IS NULL AND completed_at IS NULL) OR
-            (status = 'on_scene' AND enroute_scene_at IS NOT NULL AND on_scene_at IS NOT NULL AND departed_scene_at IS NULL AND arrived_hospital_at IS NULL AND handover_completed_at IS NULL AND completed_at IS NULL) OR
-            (status = 'transporting' AND enroute_scene_at IS NOT NULL AND on_scene_at IS NOT NULL AND departed_scene_at IS NOT NULL AND arrived_hospital_at IS NULL AND handover_completed_at IS NULL AND completed_at IS NULL) OR
-            (status = 'at_hospital' AND enroute_scene_at IS NOT NULL AND on_scene_at IS NOT NULL AND departed_scene_at IS NOT NULL AND arrived_hospital_at IS NOT NULL AND handover_completed_at IS NULL AND completed_at IS NULL) OR
-            (status = 'completed' AND enroute_scene_at IS NOT NULL AND on_scene_at IS NOT NULL AND departed_scene_at IS NOT NULL AND arrived_hospital_at IS NOT NULL AND handover_completed_at IS NOT NULL AND completed_at IS NOT NULL) OR
-            (status = 'cancelled' AND cancelled_at IS NOT NULL)
+            (status = 'ASSIGNED' AND enroute_scene_at IS NULL AND on_scene_at IS NULL
+             AND departed_scene_at IS NULL AND arrived_hospital_at IS NULL
+             AND completed_at IS NULL) OR
+            (status = 'ENROUTE_SCENE' AND enroute_scene_at IS NOT NULL
+             AND on_scene_at IS NULL AND departed_scene_at IS NULL
+             AND arrived_hospital_at IS NULL             AND completed_at IS NULL) OR
+            (status = 'ON_SCENE' AND enroute_scene_at IS NOT NULL
+             AND on_scene_at IS NOT NULL AND departed_scene_at IS NULL
+             AND arrived_hospital_at IS NULL             AND completed_at IS NULL) OR
+            (status = 'TRANSPORTING' AND enroute_scene_at IS NOT NULL
+             AND on_scene_at IS NOT NULL AND departed_scene_at IS NOT NULL
+             AND arrived_hospital_at IS NULL             AND completed_at IS NULL) OR
+            (status = 'AT_HOSPITAL' AND enroute_scene_at IS NOT NULL
+             AND on_scene_at IS NOT NULL AND departed_scene_at IS NOT NULL
+             AND arrived_hospital_at IS NOT NULL             AND completed_at IS NULL) OR
+            (status = 'COMPLETED' AND enroute_scene_at IS NOT NULL
+             AND on_scene_at IS NOT NULL AND departed_scene_at IS NOT NULL
+             AND arrived_hospital_at IS NOT NULL             AND completed_at IS NOT NULL) OR
+            (status = 'CANCELLED' AND cancelled_at IS NOT NULL)
         );
     """)
 
@@ -97,7 +109,7 @@ def upgrade() -> None:
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
         sa.Column("dispatch_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("dispatches.id", ondelete="CASCADE"), nullable=False),
         sa.Column("crew_member_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("crew_members.id", ondelete="RESTRICT"), nullable=False),
-        sa.Column("role", sa.Enum("lead", "crew", "driver", "student", name="crew_role"), nullable=False, server_default="crew"),
+        sa.Column("role", sa.Enum("lead", "crew", "driver", "student", name="crew_role", create_type=False), nullable=False, server_default="crew"),
         sa.Column("assigned_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.Column("unassigned_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("unassigned_by", postgresql.UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True),
@@ -119,10 +131,18 @@ def upgrade() -> None:
         RETURNS TRIGGER AS $$
         BEGIN
             IF TG_OP = 'UPDATE' AND NEW.status IS DISTINCT FROM OLD.status THEN
-                UPDATE emergency_requests
-                SET status = NEW.status,
-                    updated_at = NOW()
-                WHERE id = NEW.request_id;
+                -- dispatch_status is uppercase; request_status is lowercase and
+                -- has no 'completed' value (dispatch completion == request closed).
+                IF NEW.status = 'COMPLETED' THEN
+                    UPDATE emergency_requests
+                    SET status = 'closed', updated_at = NOW()
+                    WHERE id = NEW.request_id;
+                ELSE
+                    UPDATE emergency_requests
+                    SET status = lower(NEW.status)::request_status,
+                        updated_at = NOW()
+                    WHERE id = NEW.request_id;
+                END IF;
             END IF;
             RETURN NEW;
         END;

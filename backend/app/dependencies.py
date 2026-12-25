@@ -2,25 +2,26 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.database import get_db
 from app.core.errors import (
     AccountInactiveError,
-    AccountLockedError,
     AuthError,
     InsufficientRoleError,
     InvalidCredentialsError,
     NotFoundError,
 )
-from app.core.security import TokenPayload, verify_token
-from app.core.database import get_db
+from app.core.security import verify_token
 from app.models import User
 from app.models.enums import UserRole
+
 
 # team convention: security is logging, not access control in responses.
 # Bare exception is acceptable here because FastAPI translates HTTPException.
@@ -50,9 +51,7 @@ async def get_current_user(
     if not user_id:
         raise _auth_error_to_http(InvalidCredentialsError())
 
-    stmt = select(User).where(
-        User.id == user_id, User.deleted_at.is_(None)
-    )
+    stmt = select(User).where(User.id == user_id, User.deleted_at.is_(None))
     result = await session.execute(stmt)
     user = result.scalar_one_or_none()
     if user is None:
@@ -73,7 +72,7 @@ async def get_current_active_user(
     return current_user
 
 
-def require_role(*allowed_roles: UserRole):
+def require_role(*allowed_roles: UserRole) -> Callable[[User], Awaitable[User]]:
     """Return a dependency that restricts access to the given roles.
 
     Usage:
@@ -81,11 +80,10 @@ def require_role(*allowed_roles: UserRole):
     """
 
     async def _check(current_user: User = Depends(get_current_user)) -> User:
+        """Marker dependency used by role-gated resource routes."""
         if current_user.role not in allowed_roles:
             raise _auth_error_to_http(
-                InsufficientRoleError(
-                    detail="This resource is not available for your role"
-                )
+                InsufficientRoleError(detail="This resource is not available for your role")
             )
         return current_user
 

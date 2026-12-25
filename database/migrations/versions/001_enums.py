@@ -50,8 +50,8 @@ def upgrade() -> None:
     # Dispatch
     op.execute("""
         CREATE TYPE dispatch_status AS ENUM (
-            'assigned', 'enroute_scene', 'on_scene', 'transporting',
-            'at_hospital', 'completed', 'cancelled'
+            'ASSIGNED', 'ENROUTE_SCENE', 'ON_SCENE', 'TRANSPORTING',
+            'AT_HOSPITAL', 'COMPLETED', 'CANCELLED'
         );
     """)
 

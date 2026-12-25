@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+import hashlib
+import hmac
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
@@ -10,9 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.errors import DuplicateResourceError, InvalidCredentialsError
 from app.core.security import (
-    TokenPayload,
     create_access_token,
     create_refresh_token,
     hash_password,
@@ -20,7 +20,6 @@ from app.core.security import (
     verify_token,
 )
 from app.models import User
-from app.models.enums import UserRole
 from app.schemas.users import (
     ErrorDetail,
     LoginRequest,
@@ -76,7 +75,7 @@ async def register(
     await session.commit()
     await session.refresh(user)
 
-    now = datetime.now()
+    now = datetime.now(UTC)
     user.last_login_at = now
     await session.commit()
 
@@ -148,7 +147,7 @@ async def login(
             detail="Account is temporarily locked. Try again later.",
         )
 
-    now = datetime.now()
+    now = datetime.now(UTC)
     matched_user.last_login_at = now
     matched_user.failed_login_attempts = 0
     matched_user.locked_until = None
@@ -251,13 +250,8 @@ def _email_hash(email: str) -> str:
     This keeps the unique constraint on the hashed value while avoiding
     storage of the raw email in a separate indexed column at the app layer.
     """
-    import hashlib
-    import hmac
-
     secret = settings.SECRET_KEY.encode()
-    return hmac.new(
-        secret, email.strip().lower().encode(), hashlib.sha256
-    ).hexdigest()
+    return hmac.new(secret, email.strip().lower().encode(), hashlib.sha256).hexdigest()
 
 
 def _lockout_until(user: User) -> datetime:
@@ -265,15 +259,13 @@ def _lockout_until(user: User) -> datetime:
 
     Uses a simple incremental window capped at 30 minutes for the demo.
     """
-    from datetime import timedelta
-
     attempts = max(user.failed_login_attempts, 0)
     window = timedelta(minutes=min(2**attempts, 30))
-    return datetime.now() + window
+    return datetime.now(UTC) + window
 
 
 def _is_locked(user: User) -> bool:
     """Return True when the user account is currently locked out."""
     if user.locked_until is None:
         return False
-    return datetime.now() < user.locked_until
+    return datetime.now(UTC) < user.locked_until

@@ -9,6 +9,7 @@ import enum
 
 class UserRole(enum.StrEnum):
     """User roles for RBAC."""
+
     DISPATCHER = "DISPATCHER"
     EMT = "EMT"
     HOSPITAL_STAFF = "HOSPITAL_STAFF"
@@ -18,6 +19,7 @@ class UserRole(enum.StrEnum):
 
 class RequestPriority(enum.StrEnum):
     """Emergency request priority levels."""
+
     CRITICAL = "critical"
     URGENT = "urgent"
     STANDARD = "standard"
@@ -26,6 +28,7 @@ class RequestPriority(enum.StrEnum):
 
 class RequestStatus(enum.StrEnum):
     """Emergency request lifecycle statuses."""
+
     PENDING = "pending"
     ASSIGNED = "assigned"
     ENROUTE_SCENE = "enroute_scene"
@@ -38,6 +41,7 @@ class RequestStatus(enum.StrEnum):
 
 class AmbulanceStatus(enum.StrEnum):
     """Ambulance fleet statuses."""
+
     AVAILABLE = "available"
     ASSIGNED = "assigned"
     ENROUTE_SCENE = "enroute_scene"
@@ -51,17 +55,19 @@ class AmbulanceStatus(enum.StrEnum):
 
 class DispatchStatus(enum.StrEnum):
     """Dispatch lifecycle statuses."""
-    ASSIGNED = "assigned"
-    ENROUTE_SCENE = "enroute_scene"
-    ON_SCENE = "on_scene"
-    TRANSPORTING = "transporting"
-    AT_HOSPITAL = "at_hospital"
-    COMPLETED = "completed"
-    CANCELLED = "cancelled"
+
+    ASSIGNED = "ASSIGNED"
+    ENROUTE_SCENE = "ENROUTE_SCENE"
+    ON_SCENE = "ON_SCENE"
+    TRANSPORTING = "TRANSPORTING"
+    AT_HOSPITAL = "AT_HOSPITAL"
+    COMPLETED = "COMPLETED"
+    CANCELLED = "CANCELLED"
 
 
 class HospitalDiversion(enum.StrEnum):
     """Hospital diversion statuses."""
+
     NORMAL = "normal"
     PARTIAL = "partial"
     FULL = "full"
@@ -69,6 +75,7 @@ class HospitalDiversion(enum.StrEnum):
 
 class WardType(enum.StrEnum):
     """Hospital ward types for bed tracking."""
+
     ED = "ED"
     TRAUMA = "TRAUMA"
     ICU = "ICU"
@@ -83,6 +90,7 @@ class WardType(enum.StrEnum):
 
 class BedStatus(enum.StrEnum):
     """Individual bed operational statuses."""
+
     OPERATIONAL = "operational"
     MAINTENANCE = "maintenance"
     ISOLATED = "isolated"
@@ -92,6 +100,7 @@ class BedStatus(enum.StrEnum):
 
 class CrewRole(enum.StrEnum):
     """Crew member roles on an ambulance."""
+
     LEAD = "lead"
     CREW = "crew"
     DRIVER = "driver"
@@ -100,6 +109,7 @@ class CrewRole(enum.StrEnum):
 
 class LicenseType(enum.StrEnum):
     """Medical license/certification types."""
+
     EMT = "EMT"
     AEMT = "AEMT"
     PARAMEDIC = "PARAMEDIC"
@@ -109,6 +119,7 @@ class LicenseType(enum.StrEnum):
 
 class ReadinessStatus(enum.StrEnum):
     """Hospital readiness statuses for incoming patients."""
+
     NOTIFIED = "notified"
     ACKNOWLEDGED = "acknowledged"
     READY = "ready"
@@ -118,6 +129,7 @@ class ReadinessStatus(enum.StrEnum):
 
 class NotificationType(enum.StrEnum):
     """Notification event types."""
+
     REQUEST_CREATED = "request_created"
     REQUEST_ASSIGNED = "request_assigned"
     REQUEST_UPDATED = "request_updated"
@@ -131,6 +143,7 @@ class NotificationType(enum.StrEnum):
 
 class NotificationChannel(enum.StrEnum):
     """Notification delivery channels."""
+
     WEBSOCKET = "websocket"
     SMS = "sms"
     PUSH = "push"
@@ -140,6 +153,7 @@ class NotificationChannel(enum.StrEnum):
 
 class NotificationStatus(enum.StrEnum):
     """Notification delivery statuses."""
+
     PENDING = "pending"
     SENT = "sent"
     DELIVERED = "delivered"
@@ -149,6 +163,7 @@ class NotificationStatus(enum.StrEnum):
 
 class OverrideReason(enum.StrEnum):
     """Reasons for dispatcher overriding AI recommendation."""
+
     LOCAL_KNOWLEDGE = "local_knowledge"
     TRAFFIC = "traffic"
     CREW_PREFERENCE = "crew_preference"
@@ -158,6 +173,7 @@ class OverrideReason(enum.StrEnum):
 
 class CancellationReason(enum.StrEnum):
     """Reasons for cancelling an emergency request."""
+
     DUPLICATE = "duplicate"
     FALSE_ALARM = "false_alarm"
     PATIENT_REFUSED = "patient_refused"
@@ -167,6 +183,7 @@ class CancellationReason(enum.StrEnum):
 
 class ReleaseReason(enum.StrEnum):
     """Reasons for releasing crew from a dispatch."""
+
     REASSIGNED = "reassigned"
     COMPLETED = "completed"
     CANCELLED = "cancelled"
@@ -174,6 +191,7 @@ class ReleaseReason(enum.StrEnum):
 
 class AuditOperation(enum.StrEnum):
     """Audit log operation types."""
+
     INSERT = "INSERT"
     UPDATE = "UPDATE"
     DELETE = "DELETE"

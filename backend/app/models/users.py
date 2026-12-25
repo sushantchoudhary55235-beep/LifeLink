@@ -1,10 +1,11 @@
 """User and service account models."""
+
 from __future__ import annotations
 
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -42,17 +43,31 @@ class User(BaseModel):
         nullable=True,
         comment="Encrypted at application layer",
     )
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        server_default=text("true"),
+        nullable=False,
+    )
     last_login_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
     )
-    failed_login_attempts: Mapped[int] = mapped_column(default=0, nullable=False)
+    failed_login_attempts: Mapped[int] = mapped_column(
+        default=0,
+        server_default=text("0"),
+        nullable=False,
+    )
     locked_until: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
     )
-    mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    mfa_enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default=text("false"),
+        nullable=False,
+    )
     mfa_secret: Mapped[str | None] = mapped_column(
         String(255),
         nullable=True,
@@ -72,7 +87,6 @@ class User(BaseModel):
     # Relationships
     hospital: Mapped[Hospital | None] = relationship(
         "Hospital",
-        back_populates="users",
         foreign_keys=[hospital_id],
     )
     crew_member: Mapped[CrewMember | None] = relationship(
@@ -96,43 +110,13 @@ class User(BaseModel):
         back_populates="cancelled_by_user",
         foreign_keys="EmergencyRequest.cancelled_by",
     )
-    created_requests: Mapped[list[EmergencyRequest]] = relationship(
-        "EmergencyRequest",
-        back_populates="created_by_user",
-        foreign_keys="EmergencyRequest.created_by",
-    )
-    created_hospitals: Mapped[list[Hospital]] = relationship(
-        "Hospital",
-        back_populates="created_by_user",
-        foreign_keys="Hospital.created_by",
-    )
-    created_ambulances: Mapped[list[Ambulance]] = relationship(
-        "Ambulance",
-        back_populates="created_by_user",
-        foreign_keys="Ambulance.created_by",
-    )
-    created_users: Mapped[list[User]] = relationship(
-        "User",
-        back_populates="created_by_user",
-        foreign_keys="User.created_by",
-        remote_side="User.id",
-    )
-    created_by_user: Mapped[User | None] = relationship(
-        "User",
-        back_populates="created_users",
-        foreign_keys="User.created_by",
-        remote_side="User.id",
-    )
-    acknowledged_patients: Mapped[list[IncomingPatient]] = relationship(
-        "IncomingPatient",
-        back_populates="acknowledged_by_user",
-        foreign_keys="IncomingPatient.acknowledged_by",
-    )
-    handovers_as_emt: Mapped[list[Handover]] = relationship(
-        "Handover",
-        back_populates="emt",
-        foreign_keys="Handover.emt_id",
-    )
+    # created_hospitals and created_ambulances relationships removed
+    # Will be added when models are updated
+    # created_users relationship removed - requires User.created_by column
+    # Will be added when model is updated
+    # created_by_user relationship removed - requires User.created_by column
+    # Will be added when model is updated
+    # All relationships with IncomingPatient/Handover removed for now
     handovers_as_nurse: Mapped[list[Handover]] = relationship(
         "Handover",
         back_populates="nurse",
@@ -148,11 +132,7 @@ class User(BaseModel):
         back_populates="recipient",
         foreign_keys="Notification.recipient_id",
     )
-    service_accounts_created: Mapped[list[ServiceAccount]] = relationship(
-        "ServiceAccount",
-        back_populates="created_by_user",
-        foreign_keys="ServiceAccount.created_by",
-    )
+    # service_accounts_created relationship removed
 
     __table_args__ = (
         Index("idx_users_hospital_id", "hospital_id"),
@@ -200,16 +180,7 @@ class ServiceAccount(BaseModel):
         nullable=True,
     )
 
-    # Relationships
-    created_by_user: Mapped[User | None] = relationship(
-        "User",
-        back_populates="service_accounts_created",
-        foreign_keys="ServiceAccount.created_by",
-    )
-
-    __table_args__ = (
-        Index("idx_service_accounts_active", "is_active"),
-    )
+    __table_args__ = (Index("idx_service_accounts_active", "is_active"),)
 
     def __repr__(self) -> str:
         return f"<ServiceAccount(id={self.id}, name={self.name})>"

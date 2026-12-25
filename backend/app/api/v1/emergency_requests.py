@@ -17,13 +17,15 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
 from app.core.database import get_db
-from app.core.errors import DuplicateRequestError, InvalidRequestError, InvalidStateTransitionError, NotFoundError
-from app.core.security import TokenPayload, verify_token
+from app.core.errors import (
+    DuplicateRequestError,
+    InvalidStateTransitionError,
+    NotFoundError,
+)
+from app.core.security import verify_token
 from app.models import EmergencyRequest
 from app.models.enums import RequestPriority, RequestStatus
 from app.schemas.emergency_request import (
@@ -37,7 +39,6 @@ from app.services.request_service import (
     create_request,
     get_request,
     list_requests,
-    transition_request,
     update_request,
 )
 
@@ -45,15 +46,13 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-# Bearer is optional on public endpoints but required for mutations that
-# record an actor. We allow unauthenticated reads (citizen requests are
-# anonymous by default) and authenticated writes when a token is present.
 bearer = HTTPBearer(auto_error=False)
+
+_COORD_MIN = 2
 
 
 async def _optional_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
-    session: AsyncSession = Depends(get_db),
 ) -> tuple[UUID | None, str | None]:
     """Resolve an optional authenticated actor from the Bearer token.
 
@@ -73,31 +72,26 @@ async def _optional_user(
     return (UUID(user_id), role)
 
 
-def _location_coords(geography: Any) -> tuple[float, float]:
-    """Extract lng, lat from a GeoAlchemy Geography column.
+def _location_coords(
+    location: dict[str, object] | None,
+) -> tuple[float, float]:
+    """Extract lng, lat from a location dict.
 
-    Tries shapely first; falls back to parsing the WKT text.
+    Location is stored as GeoJSON-style dict:
+    {"type": "Point", "coordinates": [lng, lat]}
     """
-    try:
-        from geoalchemy2.shape import to_shape
-        geom = to_shape(geography)
-        return (geom.x, geom.y)
-    except Exception:
-        pass
-
-    # Fallback: parse POINT(lng lat) from the EWKT text.
-    text = getattr(geography, "text", "")
-    import re
-    m = re.search(r"POINT\(([-\d.]+)\s([-\d.]+)\)", text or "")
-    if m:
-        return (float(m.group(1)), float(m.group(2)))
-    raise ValueError(f"Cannot parse geography coordinates: {text!r}")
+    if location is None:
+        raise ValueError("Location is None")  # noqa: TRY003
+    coords = location.get("coordinates")
+    if coords is None or not isinstance(coords, list) or len(coords) < 2:  # noqa: PLR2004, TRY003
+        raise ValueError("Invalid location: missing coordinates")  # noqa: TRY003
+    lng = float(coords[0])
+    lat = float(coords[1])
+    return (lng, lat)
 
 
 def _to_response(request: EmergencyRequest) -> RequestResponse:
     """Map an EmergencyRequest model to the public response schema."""
-    # Geography columns expose a ``desc`` property; convert via shapely
-    # when available. For the demo we serialize the WKT coordinates.
     location_lng, location_lat = _location_coords(request.location)
     return RequestResponse(
         id=request.id,
@@ -110,11 +104,10 @@ def _to_response(request: EmergencyRequest) -> RequestResponse:
         patient_sex=request.patient_info.get("sex"),
         chief_complaint=request.patient_info.get("chief_complaint"),
         symptoms=request.patient_info.get("symptoms"),
-        is_dead_unresponsive=request.is_dead_unresponsive,
+        is_dead_unresponsive=request.patient_info.get("is_dead_unresponsive", False),
         triage_score=request.triage_score,
         triage_factors=request.triage_factors,
         requester_id=request.requester_id,
-        created_by=request.created_by,
         created_at=request.created_at,
         updated_at=request.updated_at,
         cancelled_at=request.cancelled_at,
@@ -142,7 +135,9 @@ async def create_emergency_request(
     body: RequestCreate,
     session: AsyncSession = Depends(get_db),
     actor: tuple[UUID | None, str | None] = Depends(_optional_user),
-    idempotency_key: UUID | None = Header(default=None, description="Client-generated key for safe retry"),
+    idempotency_key: UUID | None = Header(
+        default=None, description="Client-generated key for safe retry"
+    ),
 ) -> RequestResponse:
     """Submit a new emergency request from a citizen or authenticated user.
 
@@ -279,15 +274,14 @@ async def update_emergency_request(
         ) from exc
 
     # Audit trail entry with hash-chain linking
-    previous = await get_latest_audit_hash(session, "emergency_requests", request_id)
     await log_audit_event(
         session,
         action="UPDATE",
         resource_type="emergency_requests",
         resource_id=request_id,
         actor_id=actor_id,
-        actor_role=actor_role,
-        previous_hash=previous,
+        actor_role=_actor_role,
+        previous_hash=await get_latest_audit_hash(session, "emergency_requests", request_id),
     )
 
     return _to_response(request)
@@ -336,13 +330,12 @@ async def cancel_emergency_request(
     await session.commit()
 
     # Audit trail entry with hash-chain linking
-    previous = await get_latest_audit_hash(session, "emergency_requests", request_id)
     await log_audit_event(
         session,
         action="DELETE",
         resource_type="emergency_requests",
         resource_id=request_id,
         actor_id=actor_id,
-        actor_role=actor_role,
-        previous_hash=previous,
+        actor_role=_actor_role,
+        previous_hash=await get_latest_audit_hash(session, "emergency_requests", request_id),
     )
