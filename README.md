@@ -83,30 +83,7 @@ cp .env.example .env
 
 ---
 
-## 📋 Development Phases (18-Phase Roadmap)
 
-| Phase | Focus | Status |
-|-------|-------|--------|
-| 1 | Project Setup & Documentation | 🟢 **COMPLETED** |
-| 2 | Core Domain Models & Database Schema | ⬜ NOT STARTED |
-| 3 | Authentication & Authorization | ⬜ NOT STARTED |
-| 4 | Emergency Request API | ⬜ NOT STARTED |
-| 5 | Ambulance Fleet Management | ⬜ NOT STARTED |
-| 6 | Hospital Integration & Bed Tracking | ⬜ NOT STARTED |
-| 7 | Real-time Dispatch Engine | ⬜ NOT STARTED |
-| 8 | Driver/EMT Mobile Interface | ⬜ NOT STARTED |
-| 9 | Dispatcher Dashboard | ⬜ NOT STARTED |
-| 10 | Patient/Citizen App | ⬜ NOT STARTED |
-| 11 | AI Triage & Priority Scoring | ⬜ NOT STARTED |
-| 12 | Predictive Analytics & Demand Forecasting | ⬜ NOT STARTED |
-| 13 | Notifications & Communication Hub | ⬜ NOT STARTED |
-| 14 | Reporting & Analytics | ⬜ NOT STARTED |
-| 15 | Security Hardening & Compliance | ⬜ NOT STARTED |
-| 16 | Performance Optimization | ⬜ NOT STARTED |
-| 17 | Product-a-thon Polish & Demo Prep | ⬜ NOT STARTED |
-| 18 | Launch & Post-Event Handoff | ⬜ NOT STARTED |
-
----
 
 ## ⚠️ Safety & Compliance Notice
 
@@ -134,6 +111,6 @@ Proprietary — Product-a-thon 2027 submission. All rights reserved.
 
 ## 📞 Contact
 
-**Project Lead:** [Your Name]  
+**Project Lead:** [Sushant Choudhary]  
 **Event:** Product-a-thon — 1 January 2027  
 **Repository:** SIREN (local workspace)
