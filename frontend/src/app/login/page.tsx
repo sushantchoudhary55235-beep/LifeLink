@@ -1,37 +1,58 @@
 "use client"
 
-import { useState, Suspense } from "react"
-import { useSearchParams } from "next/navigation"
+import { Suspense, useState } from "react"
 import Link from "next/link"
-import { ROUTES } from "@/lib/api"
-import { apiFetch } from "@/lib/api"
-import { LoginCredentials, UserRole } from "@/lib/types"
+import { useRouter, useSearchParams } from "next/navigation"
+import { ArrowRight, ShieldCheck } from "lucide-react"
+import { apiFetch, ROUTES } from "@/lib/api"
+import type { LoginCredentials, UserRole } from "@/lib/types"
+import { Logo } from "@/components/ui/Logo"
+import { Button } from "@/components/ui/Button"
+import { AlertBanner } from "@/components/ui/AlertBanner"
 
-const roleOptions: { value: UserRole | ""; label: string }[] = [
-  { value: "DISPATCHER", label: "Dispatcher" },
-  { value: "EMT", label: "Driver / EMT" },
-  { value: "HOSPITAL_STAFF", label: "Hospital Staff" },
-  { value: "ADMIN", label: "Super Admin" },
-  { value: "SYSTEM", label: "Patient / Citizen" },
+const demoPortals = [
+  { label: "Patient", href: "/patient", role: "SYSTEM" as UserRole, desc: "Book & track" },
+  { label: "Dispatcher", href: "/dispatch", role: "DISPATCHER" as UserRole, desc: "Queue & assign" },
+  { label: "Driver / EMT", href: "/driver", role: "EMT" as UserRole, desc: "Field status" },
+  { label: "Hospital", href: "/hospital", role: "HOSPITAL_STAFF" as UserRole, desc: "Beds & handover" },
+  { label: "Super Admin", href: "/admin", role: "ADMIN" as UserRole, desc: "System ops" },
 ]
 
 function LoginForm() {
   const searchParams = useSearchParams()
-  const presetRole = searchParams.get("role") as UserRole | null
+  const router = useRouter()
+  const registered = searchParams.get("registered") === "true"
+  const presetRole = searchParams.get("role")
 
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
-  const [role, setRole] = useState<UserRole | "">(presetRole ?? "")
+  const [role, setRole] = useState<string>(presetRole ?? "")
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
+
+  const routeByRole = (r: string) => {
+    switch (r.toLowerCase()) {
+      case "dispatcher":
+        return "/dispatch"
+      case "emt":
+      case "driver":
+        return "/driver"
+      case "hospital_staff":
+      case "hospital":
+        return "/hospital"
+      case "admin":
+        return "/admin"
+      default:
+        return "/patient"
+    }
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!email || !password) {
-      setError("Email and password are required.")
+      setError("Enter both your email address and password to continue.")
       return
     }
-
     setLoading(true)
     setError("")
 
@@ -39,34 +60,35 @@ function LoginForm() {
       const credentials: LoginCredentials = {
         email,
         password,
-        role: role || undefined,
+        role: (role || undefined) as UserRole | undefined,
       }
-
       await apiFetch(ROUTES.LOGIN, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(credentials),
       })
-
-      // In a real build, the auth endpoint returns tokens and we redirect.
-      // For now, the backend placeholder returns 200 with a detail message.
-      // We show a success state and point to the login result.
-      window.location.href = "/dashboard"
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Login failed")
+      router.push(routeByRole(role))
+    } catch {
+      setError(
+        "Unable to reach the authentication server right now. Use a demo workspace below to explore the frontend prototype."
+      )
     } finally {
       setLoading(false)
     }
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-5">
+    <form onSubmit={handleSubmit} className="space-y-4">
+      {registered && (
+        <AlertBanner
+          tone="success"
+          title="Account created"
+          description="Sign in with your email and password, or open the Patient demo portal."
+        />
+      )}
+
       <div>
-        <label
-          htmlFor="email"
-          className="block text-sm font-medium text-slate-700 mb-1.5"
-        >
-          Email
+        <label htmlFor="email" className="block text-sm font-semibold text-navy mb-1.5">
+          Email address
         </label>
         <input
           id="email"
@@ -74,16 +96,14 @@ function LoginForm() {
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="you@example.com"
-          className="w-full px-4 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-shadow"
+          autoComplete="email"
+          className="w-full min-h-[44px] px-3.5 rounded-control border border-border-strong bg-white text-sm text-navy placeholder:text-ink-muted focus:border-info focus:ring-2 focus:ring-info-100 outline-none"
           required
         />
       </div>
 
       <div>
-        <label
-          htmlFor="password"
-          className="block text-sm font-medium text-slate-700 mb-1.5"
-        >
+        <label htmlFor="password" className="block text-sm font-semibold text-navy mb-1.5">
           Password
         </label>
         <input
@@ -92,105 +112,102 @@ function LoginForm() {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           placeholder="Enter your password"
-          className="w-full px-4 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-shadow"
+          autoComplete="current-password"
+          className="w-full min-h-[44px] px-3.5 rounded-control border border-border-strong bg-white text-sm text-navy placeholder:text-ink-muted focus:border-info focus:ring-2 focus:ring-info-100 outline-none"
           required
         />
       </div>
 
       <div>
-        <label
-          htmlFor="role"
-          className="block text-sm font-medium text-slate-700 mb-1.5"
-        >
-          Role (optional)
+        <label htmlFor="role" className="block text-sm font-semibold text-navy mb-1.5">
+          Portal (optional)
         </label>
         <select
           id="role"
           value={role}
-          onChange={(e) => setRole(e.target.value as UserRole | "")}
-          className="w-full px-4 py-2.5 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-shadow"
+          onChange={(e) => setRole(e.target.value)}
+          className="w-full min-h-[44px] px-3.5 rounded-control border border-border-strong bg-white text-sm text-navy focus:border-info focus:ring-2 focus:ring-info-100 outline-none"
         >
-          <option value="">Select your role</option>
-          {roleOptions.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
+          <option value="">Patient portal (default)</option>
+          <option value="DISPATCHER">Dispatcher console</option>
+          <option value="EMT">Driver / EMT workspace</option>
+          <option value="HOSPITAL_STAFF">Hospital portal</option>
+          <option value="ADMIN">Super Admin</option>
         </select>
       </div>
 
-      {error && (
-        <div className="p-3 bg-emergency-50 border border-emergency-200 rounded-lg text-sm text-emergency-700">
-          {error}
-        </div>
-      )}
+      {error && <AlertBanner tone="warning" title="Sign in unavailable" description={error} />}
 
-      <button
-        type="submit"
-        disabled={loading}
-        className="w-full bg-primary-600 hover:bg-primary-700 disabled:bg-primary-400 text-white font-medium py-2.5 rounded-lg transition-colors shadow-sm flex items-center justify-center gap-2"
-      >
-        {loading ? (
-          <span className="w-5 h-5 border-2 border-primary-200 border-t-primary-600 rounded-full animate-spin" />
-        ) : (
-          "Sign In"
-        )}
-      </button>
-
-      <p className="text-sm text-slate-600 text-center">
-        Demo credentials exist in the seed data. The authentication backend is being
-        built — login returns a placeholder response for now.
-      </p>
+      <Button type="submit" variant="primary" size="lg" fullWidth loading={loading}>
+        Sign in
+        <ArrowRight className="h-4 w-4" aria-hidden="true" />
+      </Button>
     </form>
   )
 }
 
 export default function LoginPage() {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4 py-12">
-      <div className="w-full max-w-md">
-        <div className="lg:text-center">
-          <div className="inline-flex items-center gap-2 bg-emergency-100 text-emergency-700 text-xs font-semibold px-3 py-1 rounded-full mb-6">
-            <span className="w-2 h-2 bg-emergency-500 rounded-full" />
-            LifeLink Demo
+    <div className="min-h-screen bg-surface-app flex flex-col">
+      <header className="h-16 bg-white border-b border-border px-4 sm:px-6 flex items-center justify-between">
+        <Logo />
+        <Link
+          href="/patient?tab=book"
+          className="text-sm font-semibold text-action hover:text-action-hover"
+        >
+          Request ambulance
+        </Link>
+      </header>
+
+      <main className="flex-1 flex items-center justify-center p-4 py-10">
+        <div className="w-full max-w-md space-y-5">
+          <div className="text-center">
+            <h1 className="text-[28px] font-bold text-navy">Sign in to LifeLink</h1>
+            <p className="text-sm text-ink-secondary mt-1.5">
+              Patients sign in with their account. Operational staff use authorized portals.
+            </p>
           </div>
-          <h1 className="text-3xl font-bold text-slate-900 mb-2">Sign in</h1>
-          <p className="text-slate-600 mb-8">
-            Enter your credentials to access the LifeLink platform.
+
+          <div className="bg-white rounded-panel border border-border shadow-card p-6">
+            <Suspense fallback={<div className="h-52 rounded-card bg-surface-muted animate-pulse" />}>
+              <LoginForm />
+            </Suspense>
+
+            <div className="mt-5 pt-5 border-t border-border text-center text-sm text-ink-secondary">
+              New patient?{" "}
+              <Link href="/register" className="font-semibold text-navy hover:text-action underline-offset-2 hover:underline">
+                Create a patient account
+              </Link>
+            </div>
+          </div>
+
+          {/* Demo Workspace Quick Access */}
+          <div className="bg-white rounded-card border border-border p-4 shadow-card">
+            <div className="flex items-center gap-2 mb-3">
+              <ShieldCheck className="h-4 w-4 text-teal" aria-hidden="true" />
+              <p className="text-xs font-semibold uppercase tracking-wider text-navy">
+                Explore Demo Workspaces (No login required)
+              </p>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {demoPortals.map((dp) => (
+                <Link
+                  key={dp.href}
+                  href={dp.href}
+                  className="rounded-control border border-border bg-surface-app hover:bg-navy-50 hover:border-navy/30 px-3 py-2.5 transition-colors"
+                >
+                  <p className="text-xs font-bold text-navy">{dp.label}</p>
+                  <p className="text-[11px] text-ink-muted">{dp.desc}</p>
+                </Link>
+              ))}
+            </div>
+          </div>
+
+          <p className="text-xs text-center text-ink-muted">
+            Simulated prototype environment · No real patient or emergency data is used.
           </p>
         </div>
-
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 md:p-8">
-          <Suspense fallback={<div className="animate-pulse h-52 bg-slate-100 rounded-lg" />}>
-            <LoginForm />
-          </Suspense>
-
-          <div className="mt-6 relative">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-slate-200" />
-            </div>
-            <div className="relative flex justify-center text-sm">
-              <span className="px-2 bg-white text-slate-500">
-                New to LifeLink?
-              </span>
-            </div>
-          </div>
-
-          <div className="mt-6">
-            <Link
-              href="/register"
-              className="w-full bg-slate-900 hover:bg-slate-800 text-white font-medium py-2.5 rounded-lg transition-colors text-center"
-            >
-              Create an account
-            </Link>
-          </div>
-        </div>
-
-        <p className="mt-6 text-xs text-center text-slate-500">
-          LifeLink is a prototype for demonstration purposes only. All data is
-          simulated. Not for real emergency use.
-        </p>
-      </div>
+      </main>
     </div>
   )
 }

@@ -1,25 +1,16 @@
 "use client"
 
 import { useState } from "react"
-import { useSearchParams } from "next/navigation"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { ROUTES } from "@/lib/api"
-import { apiFetch } from "@/lib/api"
-import { RegisterData, UserRole } from "@/lib/types"
-
-const roleOptions: { value: UserRole; label: string }[] = [
-  { value: "SYSTEM", label: "Patient / Citizen" },
-  { value: "EMT", label: "Driver / EMT" },
-  { value: "HOSPITAL_STAFF", label: "Hospital Staff" },
-  { value: "DISPATCHER", label: "Dispatcher" },
-  { value: "ADMIN", label: "Super Admin" },
-]
+import { CheckCircle2, ArrowRight } from "lucide-react"
+import { apiFetch, ROUTES } from "@/lib/api"
+import type { RegisterData } from "@/lib/types"
+import { Button } from "@/components/ui/Button"
+import { AlertBanner } from "@/components/ui/AlertBanner"
 
 export default function RegisterForm() {
-  const searchParams = useSearchParams()
   const router = useRouter()
-
-  const presetRole = searchParams.get("role") as UserRole | null
 
   const [form, setForm] = useState<RegisterData>({
     email: "",
@@ -27,63 +18,46 @@ export default function RegisterForm() {
     first_name: "",
     last_name: "",
     phone: "",
-    role: (presetRole ?? "SYSTEM") as UserRole,
-    hospital_id: undefined,
+    role: "SYSTEM",
   })
 
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const [success, setSuccess] = useState(false)
 
-  const update = (field: keyof RegisterData) => (
-    e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
-  ) => {
-    setForm((prev) => ({ ...prev, [field]: e.target.value }))
-
-    // Normalize role value from select
-    if (field === "role" && typeof e.target.value === "string") {
-      setForm((prev) => ({ ...prev, role: e.target.value as UserRole }))
+  const update =
+    (field: keyof RegisterData) =>
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      setForm((prev) => ({ ...prev, [field]: e.target.value }))
     }
-  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
 
-    if (!form.email || !form.password || !form.first_name || !form.last_name) {
-      setError("All required fields must be completed.")
+    if (!form.first_name.trim() || !form.last_name.trim() || !form.email.trim() || !form.password) {
+      setError("Complete all required fields before continuing.")
       return
     }
 
     if (form.password.length < 8) {
-      setError("Password must be at least 8 characters.")
+      setError("Password must be at least 8 characters long.")
       return
     }
 
     setLoading(true)
     setError("")
-    setSuccess(false)
 
     try {
-      const payload: RegisterData = {
-        ...form,
-        role: form.role,
-        hospital_id: form.hospital_id || undefined,
-      }
-
-      await apiFetch<{ detail?: string }>(ROUTES.REGISTER, {
+      await apiFetch(ROUTES.REGISTER, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(form),
       })
-
       setSuccess(true)
-      // In a real build we would store tokens and redirect.
-      // For now we show success and point to login.
-      setTimeout(() => {
-        router.push("/login?registered=true")
-      }, 1200)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Registration failed")
+      setTimeout(() => router.push("/login?registered=true"), 1200)
+    } catch {
+      setError(
+        "Unable to reach the registration API right now. You can continue exploring the Patient portal directly in demo mode."
+      )
     } finally {
       setLoading(false)
     }
@@ -91,35 +65,21 @@ export default function RegisterForm() {
 
   if (success) {
     return (
-      <div className="text-center py-6">
-        <div className="w-12 h-12 rounded-full bg-emergency-100 flex items-center justify-center mx-auto mb-4 text-emergency-600">
-          <svg
-            width="24"
-            height="24"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-          >
-            <path d="M20 6L9 17l-5-5" />
-          </svg>
+      <div className="text-center py-6 space-y-3">
+        <div className="h-12 w-12 rounded-full bg-teal-50 text-teal flex items-center justify-center mx-auto">
+          <CheckCircle2 className="h-6 w-6" aria-hidden="true" />
         </div>
-        <h3 className="text-lg font-semibold text-slate-900 mb-1">
-          Account created
-        </h3>
-        <p className="text-sm text-slate-600">
-          Redirecting to sign in…
-        </p>
+        <h2 className="text-lg font-bold text-navy">Account created</h2>
+        <p className="text-sm text-ink-secondary">Redirecting to sign in…</p>
       </div>
     )
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-5">
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         <div>
-          <label htmlFor="firstName" className="block text-sm font-medium text-slate-700 mb-1.5">
+          <label htmlFor="firstName" className="block text-sm font-semibold text-navy mb-1.5">
             First name
           </label>
           <input
@@ -127,14 +87,13 @@ export default function RegisterForm() {
             type="text"
             value={form.first_name}
             onChange={update("first_name")}
-            className="w-full px-4 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-shadow"
-            placeholder="Jane"
+            placeholder="Alex"
             required
+            className="w-full min-h-[44px] px-3.5 rounded-control border border-border-strong bg-white text-sm text-navy placeholder:text-ink-muted focus:border-info focus:ring-2 focus:ring-info-100 outline-none"
           />
         </div>
-
         <div>
-          <label htmlFor="lastName" className="block text-sm font-medium text-slate-700 mb-1.5">
+          <label htmlFor="lastName" className="block text-sm font-semibold text-navy mb-1.5">
             Last name
           </label>
           <input
@@ -142,102 +101,90 @@ export default function RegisterForm() {
             type="text"
             value={form.last_name}
             onChange={update("last_name")}
-            className="w-full px-4 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-shadow"
-            placeholder="Doe"
+            placeholder="Morgan"
             required
+            className="w-full min-h-[44px] px-3.5 rounded-control border border-border-strong bg-white text-sm text-navy placeholder:text-ink-muted focus:border-info focus:ring-2 focus:ring-info-100 outline-none"
           />
         </div>
       </div>
 
       <div>
-        <label htmlFor="email" className="block text-sm font-medium text-slate-700 mb-1.5">
-          Email
+        <label htmlFor="reg-email" className="block text-sm font-semibold text-navy mb-1.5">
+          Email address
         </label>
         <input
-          id="email"
+          id="reg-email"
           type="email"
           value={form.email}
           onChange={update("email")}
-          className="w-full px-4 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-shadow"
           placeholder="you@example.com"
           required
+          className="w-full min-h-[44px] px-3.5 rounded-control border border-border-strong bg-white text-sm text-navy placeholder:text-ink-muted focus:border-info focus:ring-2 focus:ring-info-100 outline-none"
         />
       </div>
 
       <div>
-        <label htmlFor="phone" className="block text-sm font-medium text-slate-700 mb-1.5">
-          Phone (optional)
+        <label htmlFor="reg-phone" className="block text-sm font-semibold text-navy mb-1.5">
+          Callback phone number
         </label>
         <input
-          id="phone"
+          id="reg-phone"
           type="tel"
           value={form.phone}
           onChange={update("phone")}
-          className="w-full px-4 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-shadow"
-          placeholder="+1-555-0000"
+          placeholder="(202) 555-0148"
+          className="w-full min-h-[44px] px-3.5 rounded-control border border-border-strong bg-white text-sm text-navy placeholder:text-ink-muted focus:border-info focus:ring-2 focus:ring-info-100 outline-none"
         />
-      </div>
-
-      <div className="relative">
-        <label
-          htmlFor="password"
-          className="block text-sm font-medium text-slate-700 mb-1.5"
-        >
-          Password
-        </label>
-        <input
-          id="password"
-          type="password"
-          value={form.password}
-          onChange={update("password")}
-          className="w-full px-4 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-shadow pr-10"
-          placeholder="At least 8 characters"
-          required
-          minLength={8}
-        />
-        <p className="absolute right-3 top-9 text-xs text-slate-500">8+ characters</p>
       </div>
 
       <div>
-        <label htmlFor="role" className="block text-sm font-medium text-slate-700 mb-1.5">
-          Role
+        <label htmlFor="reg-password" className="block text-sm font-semibold text-navy mb-1.5">
+          Password
         </label>
-        <select
-          id="role"
-          value={form.role}
-          onChange={(e) => update("role")(e)}
-          className="w-full px-4 py-2.5 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-shadow"
-        >
-          {roleOptions.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
+        <input
+          id="reg-password"
+          type="password"
+          value={form.password}
+          onChange={update("password")}
+          placeholder="Minimum 8 characters"
+          minLength={8}
+          required
+          className="w-full min-h-[44px] px-3.5 rounded-control border border-border-strong bg-white text-sm text-navy placeholder:text-ink-muted focus:border-info focus:ring-2 focus:ring-info-100 outline-none"
+        />
       </div>
 
+      <AlertBanner
+        tone="info"
+        title="Patient registration only"
+        description="Dispatchers, drivers, hospital staff, and administrators enter through authorized role portals."
+      />
+
       {error && (
-        <div className="p-3 bg-emergency-50 border border-emergency-200 rounded-lg text-sm text-emergency-700">
-          {error}
-        </div>
+        <AlertBanner
+          tone="warning"
+          title="Registration offline"
+          description={error}
+          action={
+            <Link
+              href="/patient"
+              className="inline-flex items-center justify-center min-h-[38px] px-3 rounded-control bg-navy text-white text-xs font-semibold"
+            >
+              Open Patient Demo
+            </Link>
+          }
+        />
       )}
 
-      <button
-        type="submit"
-        disabled={loading}
-        className="w-full bg-primary-600 hover:bg-primary-700 disabled:bg-primary-400 text-white font-medium py-2.5 rounded-lg transition-colors shadow-sm flex items-center justify-center gap-2"
-      >
-        {loading ? (
-          <span className="w-5 h-5 border-2 border-primary-200 border-t-primary-600 rounded-full animate-spin" />
-        ) : (
-          "Create Account"
-        )}
-      </button>
+      <Button type="submit" variant="primary" size="lg" fullWidth loading={loading}>
+        Create patient account
+        <ArrowRight className="h-4 w-4" aria-hidden="true" />
+      </Button>
 
-      <p className="text-sm text-slate-600 text-center">
-        Demo accounts use the same demo password structure as the seed data. The
-        authentication backend is being built — registration returns a placeholder
-        response for now.
+      <p className="text-sm text-center text-ink-secondary pt-1">
+        Already have an account?{" "}
+        <Link href="/login" className="font-semibold text-navy hover:text-action hover:underline">
+          Sign in
+        </Link>
       </p>
     </form>
   )
