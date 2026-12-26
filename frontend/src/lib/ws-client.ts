@@ -1,0 +1,125 @@
+/**
+ * WebSocket client aligned with backend `app/api/v1/websocket.py`.
+ * Supports topics: `ambulances` and `requests`.
+ * Gracefully reports paused/offline state when backend WebSocket is unreachable.
+ */
+
+export type WsTopic = "ambulances" | "requests"
+
+export type WsConnectionState =
+  | "connecting"
+  | "connected"
+  | "reconnecting"
+  | "paused"
+  | "offline"
+
+export interface WsAmbulanceUpdate {
+  type?: string
+  id: string
+  vehicle_id?: string
+  call_sign?: string
+  status?: string
+  location_lng?: number
+  location_lat?: number
+  location_updated_at?: string
+}
+
+export interface WsClientOptions<T> {
+  topic: WsTopic
+  token?: string
+  onMessage: (payload: T) => void
+  onStateChange?: (state: WsConnectionState) => void
+  maxRetries?: number
+}
+
+function getWsBaseUrl(): string {
+  const explicit = process.env.NEXT_PUBLIC_WS_URL
+  if (explicit) return explicit.replace(/\/$/, "")
+  const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
+  return api.replace(/^http/, "ws").replace(/\/$/, "")
+}
+
+export function createTopicSocket<T = WsAmbulanceUpdate>(
+  options: WsClientOptions<T>
+): { close: () => void; pause: () => void; resume: () => void } {
+  const { topic, onMessage, onStateChange, maxRetries = 3 } = options
+
+  let socket: WebSocket | null = null
+  let retries = 0
+  let closed = false
+  let paused = false
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+
+  const notify = (state: WsConnectionState) => onStateChange?.(state)
+
+  const connect = () => {
+    if (closed || paused || typeof window === "undefined") return
+
+    notify(retries === 0 ? "connecting" : "reconnecting")
+    const url = `${getWsBaseUrl()}/ws?topic=${encodeURIComponent(topic)}`
+
+    try {
+      socket = new WebSocket(url)
+    } catch {
+      notify("offline")
+      return
+    }
+
+    socket.onopen = () => {
+      retries = 0
+      notify("connected")
+    }
+
+    socket.onmessage = (event) => {
+      if (paused) return
+      try {
+        const data = JSON.parse(event.data) as T
+        onMessage(data)
+      } catch {
+        // Ignore malformed payloads
+      }
+    }
+
+    socket.onerror = () => {
+      // onclose handles reconnect/offline transition
+    }
+
+    socket.onclose = () => {
+      if (closed || paused) return
+      if (retries < maxRetries) {
+        retries += 1
+        notify("reconnecting")
+        const delay = Math.min(1000 * Math.pow(2, retries), 8000)
+        reconnectTimer = setTimeout(connect, delay)
+      } else {
+        notify("offline")
+      }
+    }
+  }
+
+  connect()
+
+  return {
+    close: () => {
+      closed = true
+      if (reconnectTimer) clearTimeout(reconnectTimer)
+      socket?.close()
+      socket = null
+    },
+    pause: () => {
+      paused = true
+      if (reconnectTimer) clearTimeout(reconnectTimer)
+      notify("paused")
+    },
+    resume: () => {
+      if (!paused) return
+      paused = false
+      if (!socket || socket.readyState !== WebSocket.OPEN) {
+        retries = 0
+        connect()
+      } else {
+        notify("connected")
+      }
+    },
+  }
+}
