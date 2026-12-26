@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 path = str(Path(__file__).resolve().parent.parent / "tests" / "test_models.py")
-with open(path, "r", encoding="utf-8") as f:
+with open(path, encoding="utf-8") as f:
     source = f.read()
 
 lines = source.splitlines(keepends=True)

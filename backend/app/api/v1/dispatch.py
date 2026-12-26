@@ -171,6 +171,19 @@ async def assign_ambulance_to_request(
             detail=f"Request {body.request_id} already has a dispatch",
         )
 
+    # Prevent double-assignment of the same ambulance
+    amb_existing = await session.execute(
+        select(Dispatch).where(
+            Dispatch.ambulance_id == body.ambulance_id,
+            Dispatch.cancelled_at.is_(None),
+        )
+    )
+    if amb_existing.scalar_one_or_none() is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Ambulance {body.ambulance_id} already has an active dispatch",
+        )
+
     # Create the dispatch record
     dispatch = Dispatch(
         request_id=body.request_id,
@@ -185,12 +198,12 @@ async def assign_ambulance_to_request(
 
     # Transition request to ASSIGNED
     request.status = RequestStatus.ASSIGNED
-    await session.commit()
-    await session.refresh(dispatch)
 
     # Transition ambulance to ASSIGNED
     ambulance.status = AmbulanceStatus.ASSIGNED
+
     await session.commit()
+    await session.refresh(dispatch)
 
     logger.info(
         "Dispatch assigned: request=%s ambulance=%s by user=%s",

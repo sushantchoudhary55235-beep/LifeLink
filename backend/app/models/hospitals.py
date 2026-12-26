@@ -34,11 +34,13 @@ class Hospital(BaseModel):
     capabilities: Mapped[list[str]] = mapped_column(
         ARRAY(TEXT),
         default=list,
+        server_default="{}",
         nullable=False,
     )
     services: Mapped[list[str]] = mapped_column(
         ARRAY(TEXT),
         default=list,
+        server_default="{}",
         nullable=False,
     )
     contact_phone: Mapped[str | None] = mapped_column(String(20), nullable=True)
@@ -50,10 +52,10 @@ class Hospital(BaseModel):
     address_city: Mapped[str | None] = mapped_column(String(100), nullable=True)
     address_state: Mapped[str | None] = mapped_column(String(50), nullable=True)
     address_zip: Mapped[str | None] = mapped_column(String(20), nullable=True)
-    bed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    ed_beds: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    icu_beds: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    occupied_beds: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    bed_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    ed_beds: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    icu_beds: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    occupied_beds: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     recorded_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
@@ -86,24 +88,28 @@ class Hospital(BaseModel):
     bed_groups: Mapped[list[dict[str, Any]]] = mapped_column(
         JSONB,
         default=list,
+        server_default="[]",
         nullable=False,
         comment="Array of {ward, type, total_beds, available_beds}",
     )
     specialties: Mapped[list[str]] = mapped_column(
         ARRAY(TEXT),
         default=list,
+        server_default="{}",
         nullable=False,
         comment="Medical specialties offered",
     )
     helipad: Mapped[bool] = mapped_column(
         Boolean,
         default=False,
+        server_default="false",
         nullable=False,
         comment="On-site helipad for air ambulance",
     )
     cath_lab: Mapped[bool] = mapped_column(
         Boolean,
         default=False,
+        server_default="false",
         nullable=False,
         comment="On-site cardiac catheterization lab",
     )

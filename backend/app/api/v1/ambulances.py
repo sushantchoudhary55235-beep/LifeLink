@@ -117,6 +117,11 @@ async def create_ambulance(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Ambulance registration requires authentication",
         )
+    if actor_role not in ("DISPATCHER", "ADMIN"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only dispatchers and admins can register ambulances",
+        )
 
     ambulance = Ambulance(
         vehicle_id=body.vehicle_id,
@@ -214,6 +219,11 @@ async def update_ambulance(  # noqa: PLR0912, PLR0915
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Ambulance updates require authentication",
+        )
+    if actor_role not in ("DISPATCHER", "ADMIN"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only dispatchers and admins can update ambulances",
         )
 
     result = await session.execute(
@@ -319,6 +329,11 @@ async def deactivate_ambulance(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Deactivation requires authentication",
+        )
+    if actor_role not in ("DISPATCHER", "ADMIN"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only dispatchers and admins can deactivate ambulances",
         )
 
     result = await session.execute(select(Ambulance).where(Ambulance.id == ambulance_id))

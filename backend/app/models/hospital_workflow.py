@@ -11,7 +11,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import BaseModel
-from app.models.enums import BedStatus, ReadinessStatus, WardType
+from app.models.enums import ReadinessStatus, WardType
 
 
 class IncomingPatient(BaseModel):

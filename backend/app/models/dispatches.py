@@ -6,12 +6,12 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import CheckConstraint, DateTime, Enum, ForeignKey, Index, Text, func
+from sqlalchemy import Enum as SAEnum
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import BaseModel
 from app.models.enums import CancellationReason, CrewRole, DispatchStatus, OverrideReason
-from sqlalchemy import Enum as SAEnum
 
 
 class Dispatch(BaseModel):
