@@ -37,7 +37,7 @@ export function LandingHeroPreview() {
           </div>
           <p className="text-xs text-ink-secondary mt-0.5 flex items-center gap-1">
             <MapPin className="h-3.5 w-3.5 text-ink-muted shrink-0" aria-hidden="true" />
-            Unit A-12 · Advanced life support · 24 Juniper Lane (Demo)
+            Unit A-12 · Advanced life support · 24 FC Road, Pune (Demo)
           </p>
         </div>
         <Link

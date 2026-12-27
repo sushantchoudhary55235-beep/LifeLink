@@ -87,7 +87,7 @@ export default function RegisterForm() {
             type="text"
             value={form.first_name}
             onChange={update("first_name")}
-            placeholder="Alex"
+            placeholder="Aarav"
             required
             className="w-full min-h-[44px] px-3.5 rounded-control border border-border-strong bg-white text-sm text-navy placeholder:text-ink-muted focus:border-info focus:ring-2 focus:ring-info-100 outline-none"
           />
@@ -101,7 +101,7 @@ export default function RegisterForm() {
             type="text"
             value={form.last_name}
             onChange={update("last_name")}
-            placeholder="Morgan"
+            placeholder="Kulkarni"
             required
             className="w-full min-h-[44px] px-3.5 rounded-control border border-border-strong bg-white text-sm text-navy placeholder:text-ink-muted focus:border-info focus:ring-2 focus:ring-info-100 outline-none"
           />
@@ -132,7 +132,7 @@ export default function RegisterForm() {
           type="tel"
           value={form.phone}
           onChange={update("phone")}
-          placeholder="(202) 555-0148"
+          placeholder="+91 98200 55148"
           className="w-full min-h-[44px] px-3.5 rounded-control border border-border-strong bg-white text-sm text-navy placeholder:text-ink-muted focus:border-info focus:ring-2 focus:ring-info-100 outline-none"
         />
       </div>

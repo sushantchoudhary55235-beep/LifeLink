@@ -90,7 +90,7 @@ export function DriverWorkspace() {
             : "Driver workspace"
       }
       portalSubtitle={`Unit ${driverUnit?.callSign ?? "A-12"} · ${driverUnit?.shortType ?? "ALS"}`}
-      userLabel={driverUnit?.driverName ?? "Jordan Lee"}
+      userLabel={driverUnit?.driverName ?? "Rohan Deshmukh"}
       userRole="Ambulance driver"
       navItems={navItems}
       activeId={tab}
@@ -217,7 +217,7 @@ export function DriverWorkspace() {
                         Destination hospital
                       </p>
                       <p className="font-semibold text-navy mt-0.5">
-                        {receivingHospital?.name ?? "Cedar Point Medical Center"}
+                        {receivingHospital?.name ?? "Sahyadri Care Medical Center"}
                       </p>
                       <p className="text-xs text-ink-secondary">
                         {receivingHospital?.department ?? "Emergency department"}
@@ -328,7 +328,7 @@ export function DriverWorkspace() {
         <div className="max-w-4xl mx-auto bg-white rounded-card border border-border shadow-card overflow-hidden">
           <div className="p-4 border-b border-border">
             <h2 className="text-base font-bold text-navy">Completed journeys</h2>
-            <p className="text-xs text-ink-secondary">Recent handovers recorded in Juniper District.</p>
+            <p className="text-xs text-ink-secondary">Recent handovers recorded in Pune.</p>
           </div>
           <div className="divide-y divide-border">
             {handovers.map((h) => (

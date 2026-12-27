@@ -109,11 +109,11 @@ export function SimulatedMap({
     <div
       className={`relative w-full overflow-hidden rounded-card border border-border bg-[#E9F0F4] select-none ${heightClass}`}
       role="region"
-      aria-label="Simulated Juniper District emergency tracking map"
+      aria-label="Simulated Pune Metro emergency tracking map"
     >
       {/* Screen-reader textual equivalent for accessibility */}
       <p className="sr-only">
-        Simulated map of Juniper District. Showing {ambulances.length} ambulances,{" "}
+        Simulated map of Pune Metro. Showing {ambulances.length} ambulances,{" "}
         {hospitals.length} hospitals, and {requests.length} requests. Last updated at{" "}
         {lastUpdated}. {paused ? "Live location updates are paused." : ""}
       </p>
@@ -185,12 +185,12 @@ export function SimulatedMap({
             fontFamily="Inter, system-ui, sans-serif"
             opacity="0.72"
           >
-            <text x="410" y="395">JUNIPER DISTRICT</text>
-            <text x="235" y="185">BIRCH SQUARE</text>
-            <text x="690" y="155">CEDAR POINT</text>
-            <text x="590" y="280">CLOVER GROVE</text>
-            <text x="125" y="405">WESTBRIDGE</text>
-            <text x="515" y="510">ASPEN HEIGHTS</text>
+            <text x="415" y="395">SHIVAJINAGAR</text>
+            <text x="200" y="185">DECCAN GYMKHANA</text>
+            <text x="678" y="155">KOREGAON PARK</text>
+            <text x="580" y="280">KALYANI NAGAR</text>
+            <text x="145" y="405">KOTHRUD</text>
+            <text x="520" y="510">SWARGATE</text>
           </g>
 
           {/* Active route polylines */}

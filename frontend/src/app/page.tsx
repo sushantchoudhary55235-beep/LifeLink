@@ -183,7 +183,7 @@ export default function HomePage() {
                 </div>
 
                 <p className="text-xs text-slate-400">
-                  Simulated demonstration environment. If this is a real emergency, call your local emergency number.
+                  Simulated demonstration environment. If this is a real emergency, call 108 or 112 immediately.
                 </p>
               </div>
 

@@ -114,8 +114,8 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
                   ? "Notifications"
                   : "Patient Portal"
       }
-      portalSubtitle="Juniper District · Demo"
-      userLabel="Alex Morgan"
+      portalSubtitle="Pune · Demo"
+      userLabel="Aarav Kulkarni"
       userRole="Patient"
       navItems={navItems}
       activeId={tab}
@@ -144,7 +144,7 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
             <div className="lg:col-span-7 space-y-5">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                  Hello, Alex
+                  Hello, Aarav
                 </p>
                 <h2 className="text-[26px] sm:text-[28px] font-bold text-navy mt-0.5">
                   Request emergency transport
@@ -663,11 +663,11 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
         <div className="max-w-3xl mx-auto space-y-4">
           <div className="bg-white rounded-card border border-border p-5 shadow-card flex items-center gap-4">
             <div className="h-14 w-14 rounded-full bg-navy text-white text-lg font-bold flex items-center justify-center shrink-0">
-              AM
+              AK
             </div>
             <div>
-              <h2 className="text-xl font-bold text-navy">Alex Morgan</h2>
-              <p className="text-sm text-ink-secondary">alex.morgan@demo.local · (202) 555-0148</p>
+              <h2 className="text-xl font-bold text-navy">Aarav Kulkarni</h2>
+              <p className="text-sm text-ink-secondary">aarav.kulkarni@demo.in · +91 98200 55148</p>
             </div>
           </div>
 
@@ -675,7 +675,7 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
             {[
               { label: "Personal information", desc: "Name and callback contact details" },
               { label: "Emergency contacts", desc: "Manage trusted contacts (Demo)" },
-              { label: "Saved addresses", desc: "24 Juniper Lane, Juniper District" },
+              { label: "Saved addresses", desc: "24 FC Road, Shivajinagar, Pune" },
               { label: "Notification preferences", desc: "SMS and in-app status updates" },
               { label: "Account security", desc: "Password and session settings" },
             ].map((row) => (

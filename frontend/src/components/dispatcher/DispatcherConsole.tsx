@@ -61,7 +61,7 @@ export function DispatcherConsole() {
     request: DemoEmergencyRequest
     ambulance: DemoAmbulance
   } | null>(null)
-  const [selectedHospitalId, setSelectedHospitalId] = useState<string>("hosp-cedar")
+  const [selectedHospitalId, setSelectedHospitalId] = useState<string>("hosp-sahyadri")
 
   const pendingRequests = useMemo(
     () => requests.filter((r) => r.stage === "received" || r.stage === "reviewing"),
@@ -123,7 +123,7 @@ export function DispatcherConsole() {
 
   const openReview = (req: DemoEmergencyRequest) => {
     setSelectedRequestId(req.id)
-    setSelectedHospitalId(req.receivingHospitalId ?? "hosp-cedar")
+    setSelectedHospitalId(req.receivingHospitalId ?? "hosp-sahyadri")
     setView("review")
   }
 
@@ -191,7 +191,7 @@ export function DispatcherConsole() {
                     : "Emergency operations"
       }
       portalSubtitle="Care Operations / Dispatch"
-      userLabel="Maya Kapoor"
+      userLabel="Neha Sharma"
       userRole="Dispatcher · On duty"
       navItems={navItems}
       activeId={view === "review" ? "queue" : view}
@@ -521,7 +521,7 @@ export function DispatcherConsole() {
                   <div>
                     <dt className="text-ink-muted">Receiving facility</dt>
                     <dd className="font-semibold text-navy mt-0.5">
-                      {hospitals.find((h) => h.id === selectedHospitalId)?.shortName ?? "Cedar Point"}
+                      {hospitals.find((h) => h.id === selectedHospitalId)?.shortName ?? "Sahyadri Care"}
                     </dd>
                   </div>
                 </dl>
@@ -645,7 +645,7 @@ export function DispatcherConsole() {
                           { label: "Pickup proximity", val: "Shortest eligible simulated pickup ETA" },
                           { label: "Vehicle capabilities", val: `${eligibleUnits[0].shortType} equipment verified ready` },
                           { label: "Crew readiness", val: `${eligibleUnits[0].crewCount}-person crew available now` },
-                          { label: "Receiving facility", val: "Cedar Point ED accepting patients" },
+                          { label: "Receiving facility", val: "Sahyadri Care ED accepting patients" },
                         ].map((item) => (
                           <div key={item.label} className="flex items-start gap-2">
                             <CheckCircle2 className="h-4 w-4 text-teal shrink-0 mt-0.5" aria-hidden="true" />

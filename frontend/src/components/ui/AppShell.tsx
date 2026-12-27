@@ -173,7 +173,7 @@ export function AppShell({
                   Simulated Workspace
                 </p>
                 <p className={`font-semibold mt-0.5 ${isDark ? "text-white" : "text-navy"}`}>
-                  Juniper District
+                  Pune Metro · India
                 </p>
               </div>
               <div className="flex flex-wrap gap-1">

@@ -277,7 +277,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     const time = nowHHMM()
     const newReq: DemoEmergencyRequest = {
       id,
-      patientName: input.patientName?.trim() || "Alex Morgan",
+      patientName: input.patientName?.trim() || "Aarav Kulkarni",
       contactPhone: input.contactPhone,
       category: input.category,
       priority: input.isUnresponsive ? "critical" : input.priority,
@@ -291,7 +291,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       stage: "received",
       submittedAt: time,
       updatedAt: time,
-      receivingHospitalId: "hosp-cedar",
+      receivingHospitalId: "hosp-sahyadri",
       isUnresponsive: input.isUnresponsive,
       timeline: [
         {
@@ -380,13 +380,13 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           },
           ...prev.notifications,
         ],
-        auditLogs: appendAudit(prev.auditLogs, "Alex Morgan", "Patient", "Cancelled request", requestId, "Warning"),
+        auditLogs: appendAudit(prev.auditLogs, "Aarav Kulkarni", "Patient", "Cancelled request", requestId, "Warning"),
       }
     })
   }, [])
 
   const assignAmbulance = useCallback(
-    (requestId: string, ambulanceId: string, hospitalId = "hosp-cedar") => {
+    (requestId: string, ambulanceId: string, hospitalId = "hosp-sahyadri") => {
       const time = nowHHMM()
       setState((prev) => {
         const amb = prev.ambulances.find((a) => a.id === ambulanceId)
@@ -452,7 +452,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           ],
           auditLogs: appendAudit(
             prev.auditLogs,
-            "Maya Kapoor",
+            "Neha Sharma",
             "Dispatcher",
             "Assigned ambulance",
             `${amb.callSign} → ${requestId}`
@@ -644,7 +644,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
               : prev.notifications,
           auditLogs: appendAudit(
             prev.auditLogs,
-            actor === "hospital" ? "Dr. Sarah Kim" : actor === "dispatcher" ? "Maya Kapoor" : "Jordan Lee",
+            actor === "hospital" ? "Dr. Aditi Gokhale" : actor === "dispatcher" ? "Neha Sharma" : "Rohan Deshmukh",
             actor === "hospital" ? "Hospital Staff" : actor === "dispatcher" ? "Dispatcher" : "Driver / EMT",
             labelMap[nextStage],
             requestId
@@ -684,14 +684,14 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           requestId,
           role: "all",
           title: "Hospital acknowledged incoming patient",
-          message: `Cedar Point Medical Center confirmed readiness for ${requestId}.`,
+          message: `Sahyadri Care Medical Center confirmed readiness for ${requestId}.`,
           time,
           tone: "success",
           read: false,
         },
         ...prev.notifications,
       ],
-      auditLogs: appendAudit(prev.auditLogs, "Dr. Sarah Kim", "Hospital Staff", "Acknowledged patient", requestId),
+      auditLogs: appendAudit(prev.auditLogs, "Dr. Aditi Gokhale", "Hospital Staff", "Acknowledged patient", requestId),
     }))
   }, [])
 
@@ -705,10 +705,10 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       const newHandover: DemoHandoverRecord = {
         id: `HO-${903 + prev.handovers.length}`,
         requestId,
-        hospitalId: hosp?.id ?? "hosp-cedar",
-        hospitalName: hosp?.name ?? "Cedar Point Medical Center",
+        hospitalId: hosp?.id ?? "hosp-sahyadri",
+        hospitalName: hosp?.name ?? "Sahyadri Care Medical Center",
         ambulanceCallSign: amb?.callSign ?? "A-12",
-        driverName: amb?.driverName ?? "Jordan Lee",
+        driverName: amb?.driverName ?? "Rohan Deshmukh",
         category: req.category,
         priority: req.priority,
         arrivedAt: req.updatedAt,
@@ -755,7 +755,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           },
           ...prev.notifications,
         ],
-        auditLogs: appendAudit(prev.auditLogs, "Dr. Sarah Kim", "Hospital Staff", "Completed handover", requestId),
+        auditLogs: appendAudit(prev.auditLogs, "Dr. Aditi Gokhale", "Hospital Staff", "Completed handover", requestId),
       }
     })
   }, [])
@@ -790,7 +790,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           ),
           auditLogs: appendAudit(
             prev.auditLogs,
-            "Dr. Sarah Kim",
+            "Dr. Aditi Gokhale",
             "Hospital Staff",
             "Updated hospital readiness",
             target?.shortName ?? hospitalId
@@ -862,7 +862,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
                 timeline: [
                   ...r.timeline,
                   { id: "t-acc-1", label: "Ambulance assigned", time, detail: "Unit A-12 assigned.", actor: "dispatcher" },
-                  { id: "t-acc-2", label: "Driver accepted", time, detail: "Jordan Lee confirmed.", actor: "driver" },
+                  { id: "t-acc-2", label: "Driver accepted", time, detail: "Rohan Deshmukh confirmed.", actor: "driver" },
                   { id: "t-acc-3", label: "Ambulance en route", time, actor: "driver" },
                 ],
               }
@@ -885,7 +885,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
                   { id: "t-h-1", label: "Ambulance assigned", time, actor: "dispatcher" },
                   { id: "t-h-2", label: "Driver accepted", time, actor: "driver" },
                   { id: "t-h-3", label: "Patient onboard", time, actor: "driver" },
-                  { id: "t-h-4", label: "En route to hospital", time, detail: "Cedar Point Medical Center.", actor: "driver" },
+                  { id: "t-h-4", label: "En route to hospital", time, detail: "Sahyadri Care Medical Center.", actor: "driver" },
                 ],
               }
             : r

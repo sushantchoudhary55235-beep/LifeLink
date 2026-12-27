@@ -47,7 +47,7 @@ export function BookingFlow({ onSubmitted, onCancel }: BookingFlowProps) {
   // Step 2: Details
   const [category, setCategory] = useState<string>("Chest pain")
   const [priority, setPriority] = useState<DemoPriority>("critical")
-  const [contactPhone, setContactPhone] = useState("(202) 555-0148")
+  const [contactPhone, setContactPhone] = useState("+91 98200 55148")
   const [patientCount, setPatientCount] = useState(1)
   const [isUnresponsive, setIsUnresponsive] = useState(false)
   const [patientName, setPatientName] = useState("")
@@ -201,7 +201,7 @@ export function BookingFlow({ onSubmitted, onCancel }: BookingFlowProps) {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search a place in Juniper District"
+                placeholder="Search a place in Pune"
                 className="w-full min-h-[44px] pl-10 pr-3.5 rounded-control border border-border-strong bg-white text-sm text-navy placeholder:text-ink-muted focus:border-info focus:ring-2 focus:ring-info-100 outline-none"
               />
             </div>
@@ -353,7 +353,7 @@ export function BookingFlow({ onSubmitted, onCancel }: BookingFlowProps) {
                   type="tel"
                   value={contactPhone}
                   onChange={(e) => setContactPhone(e.target.value)}
-                  placeholder="(202) 555-0148"
+                  placeholder="+91 98200 55148"
                   className="w-full min-h-[44px] pl-10 pr-3.5 rounded-control border border-border-strong bg-white text-sm text-navy outline-none focus:border-info"
                 />
               </div>
@@ -498,7 +498,7 @@ export function BookingFlow({ onSubmitted, onCancel }: BookingFlowProps) {
         onClose={() => setLocationModalOpen(false)}
         eyebrow="Pickup location"
         title="Use your current location?"
-        description="In this demo, choosing current location uses the fictional 24 Juniper Lane pin. You can enter a pickup address manually instead."
+        description="In this demo, choosing current location uses the fictional 24 FC Road, Shivajinagar pin. You can enter a pickup address manually instead."
         size="sm"
       >
         <div className="space-y-2.5">
@@ -508,7 +508,7 @@ export function BookingFlow({ onSubmitted, onCancel }: BookingFlowProps) {
             onClick={() => {
               handleSelectPreset(PRESET_ADDRESSES[0])
               setLocationModalOpen(false)
-              showToast("Location saved", "success", "24 Juniper Lane selected.")
+              showToast("Location saved", "success", "24 FC Road, Shivajinagar selected.")
             }}
           >
             Use demo location

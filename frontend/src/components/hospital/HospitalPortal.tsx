@@ -36,7 +36,7 @@ export function HospitalPortal() {
   const { showToast } = useToast()
 
   const [tab, setTab] = useState<HospitalTab>("incoming")
-  const [activeHospitalId, setActiveHospitalId] = useState("hosp-cedar")
+  const [activeHospitalId, setActiveHospitalId] = useState("hosp-sahyadri")
 
   const hospital = hospitals.find((h) => h.id === activeHospitalId) ?? hospitals[0]
 
@@ -74,7 +74,7 @@ export function HospitalPortal() {
               : "Hospital workspace"
       }
       portalSubtitle={hospital.shortName}
-      userLabel="Dr. Sarah Kim"
+      userLabel="Dr. Aditi Gokhale"
       userRole="Hospital Staff"
       navItems={navItems}
       activeId={tab}

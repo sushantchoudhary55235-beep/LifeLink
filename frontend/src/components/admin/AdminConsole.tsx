@@ -65,7 +65,7 @@ export function AdminConsole() {
                   : "System overview"
       }
       portalSubtitle="Super Admin Console"
-      userLabel="Daniel Park"
+      userLabel="Rajesh Menon"
       userRole="Super Admin"
       navItems={navItems}
       activeId={tab}
@@ -418,7 +418,7 @@ export function AdminConsole() {
               <div>
                 <p className="text-sm font-semibold text-navy">Reset prototype state</p>
                 <p className="text-xs text-ink-secondary">
-                  Restores initial Juniper District requests, units, hospitals, and logs.
+                  Restores initial Pune requests, units, hospitals, and logs.
                 </p>
               </div>
               <Button
