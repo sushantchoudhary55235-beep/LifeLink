@@ -10,6 +10,7 @@ import enum
 class UserRole(enum.StrEnum):
     """User roles for RBAC."""
 
+    PATIENT = "PATIENT"
     DISPATCHER = "DISPATCHER"
     EMT = "EMT"
     HOSPITAL_STAFF = "HOSPITAL_STAFF"

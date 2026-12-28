@@ -10,16 +10,21 @@ from app.core.config import settings
 from app.core.connect_args import build_connect_args
 from app.models import Base
 
+# Build engine kwargs. NullPool (used in DEBUG mode) does not accept
+# pool_size / max_overflow, so those are only passed for the normal pool.
+_engine_kwargs: dict[str, object] = {
+    "echo": settings.DEBUG,
+    "pool_pre_ping": True,
+    "connect_args": build_connect_args(settings.DATABASE_URL),
+}
+if settings.DEBUG:
+    _engine_kwargs["poolclass"] = NullPool
+else:
+    _engine_kwargs["pool_size"] = settings.DATABASE_POOL_SIZE
+    _engine_kwargs["max_overflow"] = settings.DATABASE_MAX_OVERFLOW
+
 # Create async engine
-engine = create_async_engine(
-    settings.DATABASE_URL,
-    echo=settings.DEBUG,
-    poolclass=NullPool if settings.DEBUG else None,
-    pool_pre_ping=True,
-    pool_size=10,
-    max_overflow=20,
-    connect_args=build_connect_args(settings.DATABASE_URL),
-)
+engine = create_async_engine(settings.DATABASE_URL, **_engine_kwargs)
 
 # Create async session factory
 async_session_factory = async_sessionmaker(

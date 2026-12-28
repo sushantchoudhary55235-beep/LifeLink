@@ -19,6 +19,7 @@ from app.api.v1 import (
     auth,
     dispatch,
     dispatches,
+    driver,
     emergency_requests,
     health,
     hospitals,
@@ -63,6 +64,7 @@ app.include_router(hospitals.router, prefix="/api/v1", tags=["hospitals"])
 app.include_router(emergency_requests.router, prefix="/api/v1", tags=["emergency-requests"])
 app.include_router(dispatches.router, prefix="/api/v1", tags=["dispatches"])
 app.include_router(dispatch.router, prefix="/api/v1", tags=["dispatch"])
+app.include_router(driver.router, prefix="/api/v1", tags=["driver"])
 app.include_router(websocket.router, tags=["websocket"])
 
 

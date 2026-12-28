@@ -33,13 +33,13 @@ async def _ensure_enum_types(engine: Any) -> None:
         "CREATE TYPE contacttype AS ENUM ('email', 'phone', 'sms')",
         "CREATE TYPE resourcestatus AS ENUM ('active', 'inactive', 'maintenance')",
         "CREATE TYPE hospitalstatus AS ENUM ('operational', 'saturated', 'diverting')",
-        "CREATE TYPE wardtype AS ENUM ("
+        "CREATE TYPE ward_type AS ENUM ("
         "'ED', 'TRAUMA', 'ICU', 'CCU', 'PICU', 'NICU', 'MED_SURG', 'PSYCH', "
         "'BURN', 'STEP_DOWN')",
-        "CREATE TYPE bedstatus AS ENUM ("
+        "CREATE TYPE bed_status AS ENUM ("
         "'operational', 'maintenance', 'isolated', 'staffed', 'unstaffed')",
         "CREATE TYPE crewrole AS ENUM ('lead', 'crew', 'driver', 'student')",
-        "CREATE TYPE userrole AS ENUM ('DISPATCHER', 'EMT', 'HOSPITAL_STAFF', 'ADMIN', 'SYSTEM')",
+        "CREATE TYPE user_role AS ENUM ('PATIENT', 'DISPATCHER', 'EMT', 'HOSPITAL_STAFF', 'ADMIN', 'SYSTEM')",
         "CREATE TYPE requestpriority AS ENUM ('critical', 'urgent', 'standard', 'low')",
         "CREATE TYPE requeststatus AS ENUM ("
         "'pending', 'assigned', 'enroute_scene', 'on_scene', 'transporting', "
@@ -84,6 +84,10 @@ async def engine() -> AsyncGenerator[Any, None]:
     """Create test database engine."""
     _engine = create_async_engine(TEST_DATABASE_URL, echo=False)
     async with _engine.begin() as conn:
+        await conn.execute(text("DROP VIEW IF EXISTS available_ambulances_with_crew CASCADE"))
+        await conn.execute(text("DROP VIEW IF EXISTS hospital_bed_availability CASCADE"))
+        await conn.execute(text("DROP VIEW IF EXISTS active_dispatches_with_eta CASCADE"))
+        await conn.execute(text("DROP TABLE IF EXISTS alembic_version CASCADE"))
         await conn.run_sync(Base.metadata.drop_all)
     await _ensure_enum_types(_engine)
     async with _engine.begin() as conn:
@@ -135,7 +139,7 @@ async def session(session_factory: sessionmaker) -> AsyncGenerator[AsyncSession,
 
 
 @pytest.fixture
-async def db_connection(engine: Any) -> AsyncGenerator[asyncpg.Connection, None]:
+async def db_connection(engine: Any) -> AsyncGenerator[asyncpg.Connection, None]:  # noqa: ARG001
     """Raw asyncpg connection for constraint tests."""
     _conn = await asyncpg.connect(
         TEST_DATABASE_URL.replace("postgresql+asyncpg://", "postgresql://")

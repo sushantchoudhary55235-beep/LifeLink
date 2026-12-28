@@ -10,13 +10,19 @@ export async function apiFetch<T = unknown>(
 ): Promise<T> {
   const { token, ...fetchOptions } = options
 
+  const storedToken =
+    typeof window !== "undefined"
+      ? window.localStorage.getItem("lifelink_access_token")
+      : null
+  const effectiveToken = token ?? storedToken
+
   const headers: HeadersInit = {
     ...fetchOptions.headers,
     "Content-Type": "application/json",
   }
 
-  if (token) {
-    ;(headers as Record<string, string>)["Authorization"] = `Bearer ${token}`
+  if (effectiveToken) {
+    ;(headers as Record<string, string>)["Authorization"] = `Bearer ${effectiveToken}`
   }
 
   const response = await fetch(`${API_BASE}${path}`, {
@@ -50,6 +56,7 @@ export const ROUTES = {
   DISPATCH_ASSIGN: "/api/v1/dispatch/assign",
   DISPATCH_REQUESTS: "/api/v1/dispatch/requests",
   DISPATCH_AVAILABLE_AMBULANCES: "/api/v1/dispatch/ambulances/available",
+  DISPATCH_RECOMMENDATIONS: "/api/v1/dispatch/requests",
   WS_STATUS: "/ws/status",
 } as const
 

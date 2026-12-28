@@ -20,6 +20,7 @@ from app.core.security import (
     verify_token,
 )
 from app.models import User
+from app.models.enums import UserRole
 from app.schemas.users import (
     ErrorDetail,
     LoginRequest,
@@ -29,6 +30,9 @@ from app.schemas.users import (
 )
 
 router = APIRouter()
+
+# Consecutive failed attempts before an account is locked out.
+_LOCKOUT_THRESHOLD = 5
 
 
 @router.post(
@@ -64,7 +68,7 @@ async def register(
     user = User(
         email=body.email,
         password_hash=hash_password(body.password),
-        role=body.role,
+        role=UserRole.PATIENT,
         first_name=body.first_name,
         last_name=body.last_name,
         phone=body.phone,
@@ -121,15 +125,21 @@ async def login(
 
     if matched_user is None:
         if candidate is not None:
-            candidate.failed_login_attempts += 1
-            if candidate.locked_until is None:
-                candidate.locked_until = _lockout_until(candidate)
-            await session.commit()
+            # Report an already-locked account before mutating state.
             if _is_locked(candidate):
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="Account is temporarily locked. Try again later.",
                 )
+            candidate.failed_login_attempts += 1
+            # Lock only after several consecutive failures to avoid locking
+            # out users on a single typo while retaining brute-force protection.
+            if (
+                candidate.failed_login_attempts >= _LOCKOUT_THRESHOLD
+                and candidate.locked_until is None
+            ):
+                candidate.locked_until = _lockout_until(candidate)
+            await session.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",

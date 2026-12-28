@@ -115,6 +115,7 @@ class AmbulanceCrewAssignment(BaseModel):
         nullable=False,
     )
     role: Mapped[CrewRole] = mapped_column(
+        Enum(CrewRole, values_callable=lambda x: [e.value for e in x]),
         nullable=False,
     )
     shift_start: Mapped[datetime] = mapped_column(

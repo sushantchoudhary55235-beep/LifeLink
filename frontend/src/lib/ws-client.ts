@@ -32,6 +32,11 @@ export interface WsClientOptions<T> {
   maxRetries?: number
 }
 
+export function getTokenFromStorage(): string | null {
+  if (typeof window === "undefined") return null
+  return window.localStorage.getItem("lifelink_access_token")
+}
+
 function getWsBaseUrl(): string {
   const explicit = process.env.NEXT_PUBLIC_WS_URL
   if (explicit) return explicit.replace(/\/$/, "")
@@ -43,6 +48,7 @@ export function createTopicSocket<T = WsAmbulanceUpdate>(
   options: WsClientOptions<T>
 ): { close: () => void; pause: () => void; resume: () => void } {
   const { topic, onMessage, onStateChange, maxRetries = 3 } = options
+  const token = options.token ?? getTokenFromStorage()
 
   let socket: WebSocket | null = null
   let retries = 0
@@ -56,7 +62,9 @@ export function createTopicSocket<T = WsAmbulanceUpdate>(
     if (closed || paused || typeof window === "undefined") return
 
     notify(retries === 0 ? "connecting" : "reconnecting")
-    const url = `${getWsBaseUrl()}/ws?topic=${encodeURIComponent(topic)}`
+    const params = new URLSearchParams({ topic })
+    if (token) params.set("token", token)
+    const url = `${getWsBaseUrl()}/ws?${params.toString()}`
 
     try {
       socket = new WebSocket(url)

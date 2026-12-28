@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import {
   BedDouble,
   Bell,
@@ -12,6 +12,8 @@ import {
   Plus,
 } from "lucide-react"
 import { useDemo } from "@/lib/demo-store"
+import { LiveHospitalTracking } from "@/components/hospital/LiveHospitalTracking"
+import { fetchCurrentUser, type UserProfile } from "@/lib/user-api"
 import { AppShell, type ShellNavItem } from "@/components/ui/AppShell"
 import { Button } from "@/components/ui/Button"
 import { PriorityBadge, stageToBadge, StatusBadge } from "@/components/ui/Badge"
@@ -36,9 +38,39 @@ export function HospitalPortal() {
   const { showToast } = useToast()
 
   const [tab, setTab] = useState<HospitalTab>("incoming")
-  const [activeHospitalId, setActiveHospitalId] = useState("hosp-cedar")
+  const [activeHospitalId, setActiveHospitalId] = useState(hospitals[0]?.id ?? "")
+  const [useLiveApi, setUseLiveApi] = useState(true)
+  const [liveHospitalId, setLiveHospitalId] = useState<string | null>(null)
+  const [userProfile, setUserProfile] = useState<UserProfile | null>(null)
+  const [profileLoading, setProfileLoading] = useState(false)
+  const [profileError, setProfileError] = useState<string | null>(null)
 
   const hospital = hospitals.find((h) => h.id === activeHospitalId) ?? hospitals[0]
+
+  useEffect(() => {
+    let cancelled = false
+    async function loadProfile() {
+      setProfileLoading(true)
+      setProfileError(null)
+      try {
+        const profile = await fetchCurrentUser()
+        if (cancelled) return
+        setUserProfile(profile)
+        if (profile.hospital_id) {
+          setLiveHospitalId(profile.hospital_id)
+        } else {
+          setProfileError("No hospital assignment found for your account.")
+        }
+      } catch (err) {
+        if (cancelled) return
+        setProfileError(err instanceof Error ? err.message : "Failed to load user profile")
+      } finally {
+        if (!cancelled) setProfileLoading(false)
+      }
+    }
+    loadProfile()
+    return () => { cancelled = true }
+  }, [])
 
   const incomingPatients = requests.filter(
     (r) =>
@@ -61,6 +93,8 @@ export function HospitalPortal() {
     updateHospitalCapacity(hospital.id, { [field]: nextVal })
     showToast("Location capacity updated", "success", `${hospital.shortName} readiness saved.`)
   }
+
+  const [isLiveTrackingEnabled, setIsLiveTrackingEnabled] = useState(false)
 
   return (
     <AppShell
@@ -98,6 +132,37 @@ export function HospitalPortal() {
       {/* INCOMING PATIENTS */}
       {tab === "incoming" && (
         <div className="max-w-5xl mx-auto space-y-5">
+          {/* Live API incoming emergencies */}
+          <div className="bg-white rounded-card border border-border p-4 shadow-card">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-bold text-navy">Live backend incoming emergencies</h3>
+              <button
+                type="button"
+                onClick={() => setUseLiveApi(!useLiveApi)}
+                className="text-xs text-teal-600 hover:underline"
+              >
+                {useLiveApi ? "Hide" : "Show"} live API
+              </button>
+            </div>
+            {useLiveApi && (
+              <>
+                {profileLoading && (
+                  <div className="text-xs text-ink-muted p-2">Loading user profile...</div>
+                )}
+                {profileError && (
+                  <div className="text-xs text-action p-2">{profileError}</div>
+                )}
+                {liveHospitalId && (
+                  <LiveHospitalTracking hospitalId={liveHospitalId} />
+                )}
+                {!profileLoading && !profileError && !liveHospitalId && (
+                  <div className="text-xs text-ink-muted p-2">
+                    No hospital assignment. Contact your administrator.
+                  </div>
+                )}
+              </>
+            )}
+          </div>
           {/* Facility Readiness Header Card */}
           <div className="bg-white rounded-card border border-border p-5 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-start gap-3">
@@ -142,6 +207,8 @@ export function HospitalPortal() {
             description="Only essential transfer details required for emergency readiness and handover are shown here."
           />
 
+          {/* Demo (simulated) incoming patients - separate from live backend */}
+          <div className="text-xs text-ink-muted mb-3">Demo (simulated) data</div>
           {incomingPatients.length === 0 ? (
             <EmptyState
               title="No incoming patients right now"

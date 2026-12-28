@@ -142,9 +142,8 @@ class TestEnums:
 
 
         assert UserRole.SYSTEM.value == "SYSTEM"
-
-
-        assert len(list(UserRole)) == 5
+        assert UserRole.PATIENT.value == "PATIENT"
+        assert len(list(UserRole)) == 6
 
 
 

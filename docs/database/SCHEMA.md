@@ -23,7 +23,7 @@ This document describes the complete database schema for LifeLink, an intelligen
 
 | # | ENUM Name | Values | Used By |
 |---|-----------|--------|---------|
-| 1 | `user_role` | DISPATCHER, EMT, HOSPITAL_STAFF, ADMIN, SYSTEM | users |
+| 1 | `user_role` | PATIENT, DISPATCHER, EMT, HOSPITAL_STAFF, ADMIN, SYSTEM | users |
 | 2 | `request_priority` | critical, urgent, standard, low | emergency_requests |
 | 3 | `request_status` | pending, assigned, enroute_scene, on_scene, transporting, at_hospital, closed, cancelled | emergency_requests, dispatches |
 | 4 | `ambulance_status` | available, assigned, enroute_scene, on_scene, transporting, at_hospital, returning, maintenance, out_of_service | ambulances |

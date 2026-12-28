@@ -1,4 +1,5 @@
 export type UserRole =
+  | "PATIENT"
   | "DISPATCHER"
   | "EMT"
   | "HOSPITAL_STAFF"

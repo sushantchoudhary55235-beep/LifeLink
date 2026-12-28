@@ -226,16 +226,19 @@ async def transition_request(
     return request
 
 
-async def list_requests(
+async def list_requests(  # noqa: PLR0913
     session: AsyncSession,
     *,
     status: RequestStatus | None = None,
     priority: RequestPriority | None = None,
     limit: int = 50,
     offset: int = 0,
+    requester_id: UUID | None = None,
 ) -> list[EmergencyRequest]:
     """Return active (non-deleted) requests, optionally filtered."""
     stmt = select(EmergencyRequest).where(EmergencyRequest.deleted_at.is_(None))
+    if requester_id is not None:
+        stmt = stmt.where(EmergencyRequest.requester_id == requester_id)
     if status is not None:
         stmt = stmt.where(EmergencyRequest.status == status)
     if priority is not None:

@@ -5,6 +5,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { CheckCircle2, ArrowRight } from "lucide-react"
 import { apiFetch, ROUTES } from "@/lib/api"
+import { setTokens } from "@/lib/auth"
 import type { RegisterData } from "@/lib/types"
 import { Button } from "@/components/ui/Button"
 import { AlertBanner } from "@/components/ui/AlertBanner"
@@ -18,7 +19,7 @@ export default function RegisterForm() {
     first_name: "",
     last_name: "",
     phone: "",
-    role: "SYSTEM",
+    role: "PATIENT",
   })
 
   const [loading, setLoading] = useState(false)
@@ -48,12 +49,16 @@ export default function RegisterForm() {
     setError("")
 
     try {
-      await apiFetch(ROUTES.REGISTER, {
-        method: "POST",
-        body: JSON.stringify(form),
-      })
+      const response = await apiFetch<{ access_token: string; refresh_token?: string }>(
+        ROUTES.REGISTER,
+        {
+          method: "POST",
+          body: JSON.stringify(form),
+        }
+      )
+      setTokens(response.access_token, response.refresh_token)
       setSuccess(true)
-      setTimeout(() => router.push("/login?registered=true"), 1200)
+      setTimeout(() => router.push("/patient"), 1200)
     } catch {
       setError(
         "Unable to reach the registration API right now. You can continue exploring the Patient portal directly in demo mode."

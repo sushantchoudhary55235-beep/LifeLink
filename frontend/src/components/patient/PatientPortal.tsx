@@ -21,6 +21,7 @@ import {
   User,
 } from "lucide-react"
 import { useDemo } from "@/lib/demo-store"
+import { apiFetch, ROUTES } from "@/lib/api"
 import { AppShell, type ShellNavItem } from "@/components/ui/AppShell"
 import { Button } from "@/components/ui/Button"
 import { PriorityBadge, stageToBadge, StatusBadge } from "@/components/ui/Badge"
@@ -31,8 +32,9 @@ import { Modal } from "@/components/ui/Modal"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { useToast } from "@/components/ui/Toast"
 import { BookingFlow } from "./BookingFlow"
+import { LivePatientTracking } from "./LivePatientTracking"
 
-type PatientTab = "home" | "requests" | "track" | "profile" | "book" | "notifications"
+type PatientTab = "home" | "requests" | "track" | "liveTrack" | "profile" | "book" | "notifications"
 
 export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
   const searchParams = useSearchParams()
@@ -49,6 +51,25 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
     markAllNotificationsRead,
   } = useDemo()
   const { showToast } = useToast()
+
+  const [liveRequests, setLiveRequests] = useState<
+    Array<{ id: string; priority: string; status: string; address_text?: string; created_at: string }>
+  >([])
+  const [liveRequestsError, setLiveRequestsError] = useState<string | null>(null)
+  const [liveRequestsLoading, setLiveRequestsLoading] = useState(true)
+  useEffect(() => {
+    setLiveRequestsLoading(true)
+    setLiveRequestsError(null)
+    apiFetch<Array<{ id: string; priority: string; status: string; address_text?: string; created_at: string }>>(
+      ROUTES.EMERGENCY_REQUESTS
+    )
+      .then((data) => setLiveRequests(data))
+      .catch((err) => {
+        setLiveRequests([])
+        setLiveRequestsError(err instanceof Error ? err.message : "Failed to load backend requests")
+      })
+      .finally(() => setLiveRequestsLoading(false))
+  }, [])
 
   const initialTab = (searchParams.get("tab") as PatientTab | null) ?? defaultTab ?? "home"
   const [tab, setTab] = useState<PatientTab>(initialTab)
@@ -88,6 +109,7 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
     { id: "home", label: "Home", icon: Home },
     { id: "requests", label: "Requests", icon: ClipboardList },
     { id: "track", label: "Track", icon: Navigation },
+    { id: "liveTrack", label: "Live Track", icon: Navigation },
     { id: "profile", label: "Profile", icon: User },
     { id: "book", label: "Book ambulance", icon: Plus },
     { id: "notifications", label: "Notifications", icon: Bell, badge: unreadCount },
@@ -106,7 +128,9 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
           ? "Request an ambulance"
           : tab === "track"
             ? "Live tracking"
-            : tab === "requests"
+            : tab === "liveTrack"
+              ? "Live tracking (M4)"
+              : tab === "requests"
               ? "Your requests"
               : tab === "profile"
                 ? "Your profile"
@@ -232,6 +256,27 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
                   </div>
                 ) : (
                   <p className="text-sm text-ink-secondary">No active request in progress.</p>
+                )}
+              </div>
+
+              <div className="bg-white rounded-card border border-border p-5 shadow-card">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="text-sm font-bold text-navy">Live backend requests</h3>
+                </div>
+                {liveRequests.length === 0 ? (
+                  <p className="text-sm text-ink-secondary">No requests saved in the backend yet.</p>
+                ) : (
+                  <ul className="space-y-2">
+                    {liveRequests.map((r) => (
+                      <li key={r.id} className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-mono font-bold text-navy truncate">{r.id.slice(0, 8)}…</span>
+                        <span className="text-ink-secondary truncate">{r.address_text ?? "—"}</span>
+                        <span className="font-semibold uppercase text-ink-muted">
+                          {r.priority} · {r.status}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
                 )}
               </div>
 
@@ -521,6 +566,13 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* LIVE TRACKING VIEW (M4) */}
+      {tab === "liveTrack" && (
+        <div className="max-w-5xl mx-auto space-y-5">
+          <LivePatientTracking />
         </div>
       )}
 

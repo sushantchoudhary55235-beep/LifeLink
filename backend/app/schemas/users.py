@@ -47,7 +47,7 @@ class RegisterRequest(BaseModel):
         ),
     ]
     phone: str | None = Field(default=None, max_length=20)
-    role: UserRole = Field(default=UserRole.EMT)
+    role: UserRole = Field(default=UserRole.PATIENT)
     hospital_id: UUID | None = Field(default=None)
 
 

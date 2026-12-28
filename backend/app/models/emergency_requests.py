@@ -104,5 +104,8 @@ class EmergencyRequest(BaseModel):
 
     __table_args__ = (
         Index("ix_emergency_requests_status_priority", "status", "priority"),
-        CheckConstraint("triage_score IS NULL OR (triage_score >= 0 AND triage_score <= 100)", name="ck_emergency_requests_triage_score"),
+        CheckConstraint(
+            "triage_score IS NULL OR (triage_score >= 0 AND triage_score <= 100)",
+            name="ck_emergency_requests_triage_score",
+        ),
     )

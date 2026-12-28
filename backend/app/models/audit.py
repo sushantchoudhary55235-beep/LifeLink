@@ -52,6 +52,12 @@ class AuditLog(Base):
         nullable=True,
     )
     actor_role: Mapped[UserRole | None] = mapped_column(
+        Enum(
+            UserRole,
+            values_callable=lambda x: [e.value for e in x],
+            name="user_role",
+            create_type=False,
+        ),
         nullable=True,
         comment="Captured at event time (denormalized)",
     )
@@ -186,7 +192,10 @@ class Notification(Base):
         Index("idx_notifications_recipient_status", "recipient_id", "status"),
         Index("idx_notifications_created_at", "created_at"),
         Index("idx_notifications_type_priority", "type", "priority"),
-        CheckConstraint("retry_count >= 0 AND retry_count <= 5", name="ck_notifications_retry_count"),
+        CheckConstraint(
+            "retry_count >= 0 AND retry_count <= 5",
+            name="ck_notifications_retry_count",
+        ),
     )
 
     def __repr__(self) -> str:

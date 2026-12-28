@@ -16,6 +16,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from fastapi import status as http_status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,8 +27,9 @@ from app.core.errors import (
     NotFoundError,
 )
 from app.core.security import verify_token
-from app.models import EmergencyRequest
-from app.models.enums import RequestPriority, RequestStatus
+from app.dependencies import get_current_user
+from app.models import EmergencyRequest, User
+from app.models.enums import RequestPriority, RequestStatus, UserRole
 from app.schemas.emergency_request import (
     RequestCreate,
     RequestResponse,
@@ -74,19 +76,25 @@ async def _optional_user(
 
 def _location_coords(
     location: dict[str, object] | None,
-) -> tuple[float, float]:
-    """Extract lng, lat from a location dict.
+) -> tuple[float | None, float | None]:
+    """Extract lng, lat from a location dict or None.
 
     Location is stored as GeoJSON-style dict:
     {"type": "Point", "coordinates": [lng, lat]}
+
+    Defensive: non-dict or malformed locations return (None, None) instead of
+    raising, so leftover/malformed rows cannot crash list endpoints.
     """
-    if location is None:
-        raise ValueError("Location is None")  # noqa: TRY003
+    if not isinstance(location, dict):
+        return (None, None)
     coords = location.get("coordinates")
     if coords is None or not isinstance(coords, list) or len(coords) < 2:  # noqa: PLR2004, TRY003
-        raise ValueError("Invalid location: missing coordinates")  # noqa: TRY003
-    lng = float(coords[0])
-    lat = float(coords[1])
+        return (None, None)
+    try:
+        lng = float(coords[0])
+        lat = float(coords[1])
+    except (TypeError, ValueError):
+        return (None, None)
     return (lng, lat)
 
 
@@ -134,18 +142,24 @@ def _to_response(request: EmergencyRequest) -> RequestResponse:
 async def create_emergency_request(
     body: RequestCreate,
     session: AsyncSession = Depends(get_db),
-    actor: tuple[UUID | None, str | None] = Depends(_optional_user),
+    current_user: User = Depends(get_current_user),
     idempotency_key: UUID | None = Header(
         default=None, description="Client-generated key for safe retry"
     ),
 ) -> RequestResponse:
-    """Submit a new emergency request from a citizen or authenticated user.
+    """Submit a new emergency request from an authenticated patient.
 
     Returns the created request. Duplicate submissions with the same
     ``idempotency_key`` (from body or ``Idempotency-Key`` header) receive
     HTTP 409 with the existing request body.
     """
-    actor_id, actor_role = actor
+    actor_id = current_user.id
+    actor_role = current_user.role.value
+    if body.requester_id is not None and body.requester_id != actor_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Cannot create a request on behalf of another user",
+        )
     # Header takes precedence over body field
     effective_key = idempotency_key or body.idempotency_key
     try:
@@ -160,7 +174,7 @@ async def create_emergency_request(
             chief_complaint=body.chief_complaint,
             symptoms=body.symptoms,
             is_dead_unresponsive=body.is_dead_unresponsive,
-            requester_id=body.requester_id,
+            requester_id=actor_id,
             idempotency_key=effective_key,
             actor_id=actor_id,
         )
@@ -194,20 +208,36 @@ async def create_emergency_request(
     response_model=list[RequestResponse],
     tags=["emergency-requests"],
 )
-async def list_emergency_requests(
+async def list_emergency_requests(  # noqa: PLR0913, PLR0917
     session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
     status: RequestStatus | None = Query(default=None),
     priority: RequestPriority | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ) -> list[RequestResponse]:
-    """List active emergency requests with optional status/priority filters."""
+    """List active emergency requests with optional status/priority filters.
+
+    Patients only see their own requests. Dispatchers and authorized admins
+    see the full request queue. Other roles are not allowed to view the
+    dispatcher-wide queue.
+    """
+    if current_user.role == UserRole.PATIENT:
+        requester_filter = current_user.id
+    elif current_user.role in (UserRole.DISPATCHER, UserRole.ADMIN):
+        requester_filter = None
+    else:
+        raise HTTPException(
+            status_code=http_status.HTTP_403_FORBIDDEN,
+            detail="This role cannot access the request queue",
+        )
     requests = await list_requests(
         session,
         status=status,
         priority=priority,
         limit=limit,
         offset=offset,
+        requester_id=requester_filter,
     )
     return [_to_response(r) for r in requests]
 
@@ -221,9 +251,19 @@ async def list_emergency_requests(
 async def get_emergency_request(
     request_id: UUID,
     session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> RequestResponse:
     """Return a single emergency request by ID."""
     request = await get_request(session, request_id)
+    if (
+        current_user.role == UserRole.PATIENT
+        and request.requester_id is not None
+        and request.requester_id != current_user.id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You cannot access another patient's request",
+        )
     return _to_response(request)
 
 
@@ -240,14 +280,25 @@ async def update_emergency_request(
     request_id: UUID,
     body: RequestUpdate,
     session: AsyncSession = Depends(get_db),
-    actor: tuple[UUID | None, str | None] = Depends(_optional_user),
+    current_user: User = Depends(get_current_user),
 ) -> RequestResponse:
     """Update mutable fields on an existing emergency request.
 
     Status transitions are validated against the request lifecycle state
     machine. Unknown or illegal transitions return HTTP 422.
     """
-    actor_id, _actor_role = actor
+    actor_id = current_user.id
+    _actor_role = current_user.role.value
+    existing = await get_request(session, request_id)
+    if (
+        current_user.role == UserRole.PATIENT
+        and existing.requester_id is not None
+        and existing.requester_id != current_user.id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You cannot modify another patient's request",
+        )
     try:
         request = await update_request(
             session,
@@ -296,19 +347,15 @@ async def update_emergency_request(
 async def cancel_emergency_request(
     request_id: UUID,
     session: AsyncSession = Depends(get_db),
-    actor: tuple[UUID | None, str | None] = Depends(_optional_user),
+    current_user: User = Depends(get_current_user),
 ) -> None:
     """Cancel an active emergency request.
 
     Only non-terminal requests can be cancelled. The caller must be
     authenticated (a valid Bearer token is required).
     """
-    actor_id, _actor_role = actor
-    if actor_id is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Cancellation requires authentication",
-        )
+    actor_id = current_user.id
+    _actor_role = current_user.role.value
 
     try:
         request = await get_request(session, request_id)
@@ -318,18 +365,28 @@ async def cancel_emergency_request(
             detail=exc.detail,
         ) from exc
 
+    if (
+        current_user.role == UserRole.PATIENT
+        and request.requester_id is not None
+        and request.requester_id != current_user.id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You cannot cancel another patient's request",
+        )
+
     if not can_cancel(request.status):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=f"Cannot cancel a request already in {request.status} status",
         )
 
+    # Reuse existing flow below by skipping duplicate checks
     request.status = RequestStatus.CANCELLED
     request.cancelled_at = datetime.now(UTC)
     request.cancelled_by = actor_id
     await session.commit()
 
-    # Audit trail entry with hash-chain linking
     await log_audit_event(
         session,
         action="DELETE",

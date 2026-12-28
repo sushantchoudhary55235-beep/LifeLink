@@ -14,6 +14,7 @@ import {
   ShieldAlert,
 } from "lucide-react"
 import { useDemo } from "@/lib/demo-store"
+import { LiveDriverWorkspace } from "./LiveDriverWorkspace"
 import type { DemoJourneyStage } from "@/lib/mock-data"
 import { AppShell, type ShellNavItem } from "@/components/ui/AppShell"
 import { Button } from "@/components/ui/Button"
@@ -24,7 +25,7 @@ import { JourneyTimeline } from "@/components/ui/JourneyTimeline"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { useToast } from "@/components/ui/Toast"
 
-type DriverTab = "assignment" | "tracking" | "history"
+type DriverTab = "assignment" | "tracking" | "history" | "live"
 
 export function DriverWorkspace() {
   const {
@@ -43,7 +44,7 @@ export function DriverWorkspace() {
   } = useDemo()
   const { showToast } = useToast()
 
-  const [tab, setTab] = useState<DriverTab>("assignment")
+  const [tab, setTab] = useState<DriverTab>("live")
 
   const driverUnit = ambulances.find((a) => a.id === driverId) ?? ambulances[0]
   const activeAssignment = useMemo(
@@ -59,6 +60,7 @@ export function DriverWorkspace() {
   const receivingHospital = hospitals.find((h) => h.id === activeAssignment?.receivingHospitalId)
 
   const navItems: ShellNavItem[] = [
+    { id: "live", label: "Live (M3)", icon: Navigation },
     { id: "assignment", label: "Assignment", icon: ClipboardCheck, badge: activeAssignment ? 1 : 0 },
     { id: "tracking", label: "Route map", icon: Navigation },
     { id: "history", label: "History", icon: History },
@@ -117,13 +119,34 @@ export function DriverWorkspace() {
         </button>
       }
     >
-      {tab === "assignment" && (
+      {tab === "live" && (
+    <div className="max-w-5xl mx-auto">
+      <LiveDriverWorkspace />
+    </div>
+  )}
+
+  {tab === "assignment" && (
         <div className="max-w-4xl mx-auto space-y-5">
           <AlertBanner
             tone="warning"
             title="Safety reminder"
             description="Only review or update assignments while safely parked. One current step is shown at a time."
           />
+
+          {/* Live backend assignment (real API, not demo-store) */}
+          <section className="bg-white rounded-card border border-border shadow-card overflow-hidden">
+            <div className="p-4 border-b border-border flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-navy">Live backend assignment</h2>
+                <p className="text-xs text-ink-muted">
+                  Real assignments, accept/decline and journey status via backend APIs.
+                </p>
+              </div>
+            </div>
+            <div className="p-4">
+              <LiveDriverWorkspace />
+            </div>
+          </section>
 
           {/* Availability & Unit Card */}
           <div className="bg-white rounded-card border border-border p-5 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -296,6 +319,9 @@ export function DriverWorkspace() {
 
       {tab === "tracking" && (
         <div className="max-w-5xl mx-auto space-y-4">
+          <div className="text-[11px] text-ink-muted bg-surface-app border border-border rounded px-3 py-2">
+            Demo data only — not connected to backend live assignments.
+          </div>
           <SimulatedMap
             ambulances={ambulances}
             requests={activeAssignment ? [activeAssignment] : []}
@@ -325,7 +351,11 @@ export function DriverWorkspace() {
       )}
 
       {tab === "history" && (
-        <div className="max-w-4xl mx-auto bg-white rounded-card border border-border shadow-card overflow-hidden">
+        <div className="max-w-4xl mx-auto space-y-3">
+          <div className="text-[11px] text-ink-muted bg-surface-app border border-border rounded px-3 py-2">
+            Demo data only — not connected to backend live assignments.
+          </div>
+          <div className="bg-white rounded-card border border-border shadow-card overflow-hidden">
           <div className="p-4 border-b border-border">
             <h2 className="text-base font-bold text-navy">Completed journeys</h2>
             <p className="text-xs text-ink-secondary">Recent handovers recorded in Juniper District.</p>
@@ -350,6 +380,7 @@ export function DriverWorkspace() {
                 <span className="text-xs text-ink-muted">{h.receivingTeam}</span>
               </div>
             ))}
+          </div>
           </div>
         </div>
       )}

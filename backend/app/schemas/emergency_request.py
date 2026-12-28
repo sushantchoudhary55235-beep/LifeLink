@@ -95,8 +95,8 @@ class RequestResponse(BaseModel):
     id: UUID
     priority: RequestPriority
     status: RequestStatus
-    location_lng: float
-    location_lat: float
+    location_lng: float | None
+    location_lat: float | None
     address_text: str | None
     patient_age: int | None
     patient_sex: str | None

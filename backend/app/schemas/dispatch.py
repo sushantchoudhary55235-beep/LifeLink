@@ -80,3 +80,27 @@ class AvailableAmbulanceView(BaseModel):
     location_lng: float | None
     location_lat: float | None
     gps_device_id: str | None
+
+
+class AmbulanceRecommendation(BaseModel):
+    """A single ranked ambulance recommendation from the Smart Response Engine."""
+
+    ambulance_id: str
+    call_sign: str
+    eligible: bool
+    distance_km: float | None
+    eta_min: float | None
+    suitability: dict[str, bool | None]
+    explanation: str
+
+
+class RecommendationResponse(BaseModel):
+    """Smart Response Engine output for a given emergency request."""
+
+    request_id: UUID
+    request_location_lng: float | None
+    request_location_lat: float | None
+    candidates: list[AmbulanceRecommendation]
+    recommended_ambulance_id: str | None
+    no_availability: bool
+    message: str

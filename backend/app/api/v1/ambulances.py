@@ -58,7 +58,7 @@ def _location_coords(
     geography: dict[str, object] | None,
 ) -> tuple[float | None, float | None]:
     """Extract lng, lat from a location dict or None."""
-    if geography is None:
+    if not isinstance(geography, dict):
         return (None, None)
     coords = geography.get("coordinates")
     if coords is None or not isinstance(coords, list) or len(coords) < 2:  # noqa: PLR2004, TRY003

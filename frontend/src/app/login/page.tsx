@@ -5,13 +5,14 @@ import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { ArrowRight, ShieldCheck } from "lucide-react"
 import { apiFetch, ROUTES } from "@/lib/api"
+import { setTokens, decodeJwt } from "@/lib/auth"
 import type { LoginCredentials, UserRole } from "@/lib/types"
 import { Logo } from "@/components/ui/Logo"
 import { Button } from "@/components/ui/Button"
 import { AlertBanner } from "@/components/ui/AlertBanner"
 
 const demoPortals = [
-  { label: "Patient", href: "/patient", role: "SYSTEM" as UserRole, desc: "Book & track" },
+  { label: "Patient", href: "/patient", role: "PATIENT" as UserRole, desc: "Book & track" },
   { label: "Dispatcher", href: "/dispatch", role: "DISPATCHER" as UserRole, desc: "Queue & assign" },
   { label: "Driver / EMT", href: "/driver", role: "EMT" as UserRole, desc: "Field status" },
   { label: "Hospital", href: "/hospital", role: "HOSPITAL_STAFF" as UserRole, desc: "Beds & handover" },
@@ -62,11 +63,16 @@ function LoginForm() {
         password,
         role: (role || undefined) as UserRole | undefined,
       }
-      await apiFetch(ROUTES.LOGIN, {
-        method: "POST",
-        body: JSON.stringify(credentials),
-      })
-      router.push(routeByRole(role))
+      const response = await apiFetch<{ access_token: string; refresh_token?: string }>(
+        ROUTES.LOGIN,
+        {
+          method: "POST",
+          body: JSON.stringify(credentials),
+        }
+      )
+      setTokens(response.access_token, response.refresh_token)
+      const decodedRole = decodeJwt(response.access_token)?.role ?? role
+      router.push(routeByRole(decodedRole))
     } catch {
       setError(
         "Unable to reach the authentication server right now. Use a demo workspace below to explore the frontend prototype."

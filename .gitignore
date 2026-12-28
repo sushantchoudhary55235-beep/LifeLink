@@ -285,6 +285,7 @@ backend/tests/fix_*.py
 exports/
 recordings/
 
+.ruff_cache
 
 # ============================================================
 # END OF LIFELINK GITIGNORE

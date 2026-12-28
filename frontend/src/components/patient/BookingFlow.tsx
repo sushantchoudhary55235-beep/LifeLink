@@ -21,6 +21,7 @@ import {
   type PresetAddress,
 } from "@/lib/mock-data"
 import { useDemo } from "@/lib/demo-store"
+import { apiFetch, ROUTES } from "@/lib/api"
 import { Button } from "@/components/ui/Button"
 import { Modal } from "@/components/ui/Modal"
 import { AlertBanner } from "@/components/ui/AlertBanner"
@@ -32,7 +33,6 @@ interface BookingFlowProps {
 }
 
 export function BookingFlow({ onSubmitted, onCancel }: BookingFlowProps) {
-  const { createRequest } = useDemo()
   const { showToast } = useToast()
 
   const [step, setStep] = useState<1 | 2 | 3>(1)
@@ -104,27 +104,69 @@ export function BookingFlow({ onSubmitted, onCancel }: BookingFlowProps) {
     setStep(3)
   }
 
-  const handleConfirm = () => {
+  const handleConfirm = async () => {
     setSubmitting(true)
-    setTimeout(() => {
-      const req = createRequest({
+    setFormError(null)
+    try {
+      const apiPriority =
+        isUnresponsive || priority === "critical"
+          ? "critical"
+          : priority === "high"
+            ? "urgent"
+            : priority === "standard"
+              ? "standard"
+              : "low"
+      const response = await apiFetch<{ id: string; status: string; created_at: string }>(
+        ROUTES.EMERGENCY_REQUESTS,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            priority: apiPriority,
+            location_lng: selectedPreset.lng,
+            location_lat: selectedPreset.lat,
+            address_text: customAddress.trim(),
+            chief_complaint: category,
+            patient_age: patientAge ? Number(patientAge) : undefined,
+            is_dead_unresponsive: isUnresponsive,
+            idempotency_key: crypto.randomUUID(),
+          }),
+        }
+      )
+      const now = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+      const req: DemoEmergencyRequest = {
+        id: response.id,
+        patientName: patientName || "You",
+        contactPhone: contactPhone.trim(),
+        category,
+        priority: isUnresponsive ? "critical" : priority,
+        patientCount,
+        patientAge: patientAge || undefined,
+        additionalNotes: additionalNotes || undefined,
         address: customAddress.trim(),
         district: selectedPreset.district,
         landmark: landmark.trim() || undefined,
         point: selectedPreset.point,
-        category,
-        priority: isUnresponsive ? "critical" : priority,
-        contactPhone: contactPhone.trim(),
-        patientCount,
-        patientName: patientName || undefined,
-        patientAge: patientAge || undefined,
-        additionalNotes: additionalNotes || undefined,
-        isUnresponsive,
-      })
-      setSubmitting(false)
-      showToast("Request received", "success", `${req.id} is awaiting dispatcher review.`)
+        stage: "received",
+        submittedAt: now,
+        updatedAt: now,
+        timeline: [
+          {
+            id: `${response.id}-1`,
+            label: "Request received",
+            time: now,
+            detail: `Pickup and callback contact captured for ${customAddress.trim()}.`,
+            actor: "patient",
+          },
+        ],
+      }
+      showToast("Request received", "success", `${response.id} is awaiting dispatcher review.`)
       onSubmitted(req)
-    }, 350)
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Failed to submit request.")
+      showToast("Submission failed", "error", "Could not reach the backend.")
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (

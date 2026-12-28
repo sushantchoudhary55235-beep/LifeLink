@@ -55,7 +55,9 @@ class Hospital(BaseModel):
     bed_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     ed_beds: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     icu_beds: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
-    occupied_beds: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    occupied_beds: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
     recorded_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
@@ -83,7 +85,10 @@ class Hospital(BaseModel):
 
     __table_args__ = (
         Index("ix_hospitals_trauma_level", "trauma_level"),
-        CheckConstraint("trauma_level >= 1 AND trauma_level <= 5", name="ck_hospitals_trauma_level"),
+        CheckConstraint(
+            "trauma_level >= 1 AND trauma_level <= 5",
+            name="ck_hospitals_trauma_level",
+        ),
     )
     bed_groups: Mapped[list[dict[str, Any]]] = mapped_column(
         JSONB,
@@ -131,5 +136,8 @@ class Hospital(BaseModel):
 
     __table_args__ = (
         Index("ix_hospitals_trauma_level", "trauma_level"),
-        CheckConstraint("trauma_level >= 1 AND trauma_level <= 5", name="ck_hospitals_trauma_level"),
+        CheckConstraint(
+            "trauma_level >= 1 AND trauma_level <= 5",
+            name="ck_hospitals_trauma_level",
+        ),
     )
