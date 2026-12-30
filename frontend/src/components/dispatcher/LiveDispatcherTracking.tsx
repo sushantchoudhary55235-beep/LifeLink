@@ -1,252 +1,171 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
-import { getAccessToken } from "@/lib/auth"
-import { createTopicSocket, type WsConnectionState, type WsAmbulanceUpdate } from "@/lib/ws-client"
-import {
-  fetchActiveDispatches,
-  fetchTrackingLocation,
-  type TrackingDispatch,
-  type TrackingLocation,
-  type WsLocationUpdate,
-} from "@/lib/tracking-api"
+import { useEffect, useRef, useState } from "react"
+import { Radio } from "lucide-react"
 import { Button } from "@/components/ui/Button"
-import { StatusBadge } from "@/components/ui/Badge"
-import { AlertBanner } from "@/components/ui/AlertBanner"
-import { EmptyState } from "@/components/ui/EmptyState"
+import { createTopicSocket, type WsConnectionState } from "@/lib/ws-client"
+import { fetchTrackingLocation, type TrackingDispatch, type TrackingLocation, type WsLocationUpdate } from "@/lib/tracking-api"
 
-const JOURNEY_STATUS_LABELS: Record<string, string> = {
-  assigned: "Assigned",
-  enroute_scene: "En route to scene",
-  on_scene: "On scene",
-  transporting: "Transporting",
-  at_hospital: "Arrived at hospital",
-  closed: "Closed",
-  cancelled: "Cancelled",
-  pending: "Pending",
+type Fix = TrackingLocation & {
+  eta_min?: number
+  remaining_distance_km?: number
+  source: "Socket" | "Polling"
+}
+type Props = {
+  dispatches: (TrackingDispatch & { hospital_id?: string | null })[]
+  hospitals: { id: string; name: string }[]
+  map: boolean
+  loaded: boolean
+  refresh: () => void
+}
+type Point = { lat: number; lng: number }
+const staleMs = 30000
+
+function point(lat?: number | null, lng?: number | null): Point | null {
+  return lat != null && lng != null && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null
 }
 
-export function LiveDispatcherTracking() {
-  const [dispatches, setDispatches] = useState<TrackingDispatch[]>([])
-  const [locations, setLocations] = useState<Record<string, TrackingLocation>>({})
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [wsState, setWsState] = useState<WsConnectionState>("connecting")
-  const socketRef = useRef<{ close: () => void; pause: () => void; resume: () => void } | null>(null)
-  const pollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
+function time(fix?: Fix) {
+  return Date.parse(fix?.location_updated_at || "") || 0
+}
 
-  const loadDispatches = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    try {
-      const data = await fetchActiveDispatches()
-      setDispatches(data)
-      const locs: Record<string, TrackingLocation> = {}
-      for (const d of data) {
-        if (d.ambulance_id) {
-          try {
-            const loc = await fetchTrackingLocation(d.ambulance_id)
-            locs[d.ambulance_id] = loc
-          } catch {
-            // Ignore individual location errors
-          }
-        }
-      }
-      setLocations(locs)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load dispatches")
-    } finally {
-      setLoading(false)
+// Local tangent-plane projection. No invented street network, route or interpolated movement.
+function PositionPlot({ vehicle, pickup }: { vehicle: Point | null; pickup: Point | null }) {
+  const center = vehicle ?? pickup
+  if (!center) return <p>Waiting for coordinates.</p>
+  const dx = pickup ? (pickup.lng - center.lng) * Math.cos(center.lat * Math.PI / 180) : 0
+  const dy = pickup ? center.lat - pickup.lat : 0
+  const scale = Math.max(Math.abs(dx) / 244, Math.abs(dy) / 112, 0.00001)
+  const x = dx / scale / 2
+  const y = dy / scale / 2
+  return <figure className="rounded-control bg-surface-app p-3">
+    <svg viewBox="0 0 320 180" role="img" aria-label="Relative GPS positions, north up" className="w-full max-h-64">
+      {Array.from({ length: 15 }, (_, i) => <path key={i} d={"M" + (i*24) + " 0v180M0 " + (i*24) + "h320"} stroke="#dbe4eb" />)}
+      <text x="8" y="16" fontSize="12" fill="#475569">N ↑</text>
+      {pickup && <circle cx={160+x} cy={90+y} r="11" fill="white" stroke="#D93645" strokeWidth="4" />}
+      {vehicle && <circle cx={160-x} cy={90-y} r="7" fill="#16866B" stroke="white" strokeWidth="2" />}
+    </svg>
+    <figcaption className="text-xs flex flex-wrap gap-3">
+      {vehicle && <b className="text-teal-700">● Ambulance</b>}
+      {pickup && <b className="text-action">○ Pickup</b>}
+      <span>Relative positions · Auto-scaled</span>
+    </figcaption>
+  </figure>
+}
+
+export function LiveDispatcherTracking({ dispatches, hospitals, map, loaded, refresh }: Props) {
+  const [connection, setConnection] = useState<WsConnectionState>("connecting")
+  const [fixes, setFixes] = useState<Record<string, Fix>>({})
+  const [failures, setFailures] = useState<string[]>([])
+  const [now, setNow] = useState(Date.now)
+  const latest = useRef<Record<string, Fix>>({})
+  const [chosen, setChosen] = useState("")
+  const selected = dispatches.find(d => d.id === chosen) ?? dispatches[0]
+  // Only restart subscriptions when actual assignments change, not on every queue refresh.
+  const roster = JSON.stringify(dispatches.map(d => [d.ambulance_id, d.request_id, d.id]).sort())
+
+  useEffect(() => {
+    const records: [string,string,string][] = JSON.parse(roster)
+    const units = new Map(records.map(([unit, request, id]) => [unit, { request, id }]))
+    let alive = true
+    let polling = false
+    latest.current = Object.fromEntries(records.flatMap(([, , id]) => latest.current[id] ? [[id, latest.current[id]]] : []))
+    setFixes(latest.current)
+    setFailures([])
+    if (!records.length) return
+    setNow(Date.now())
+
+    function save(id: string, fix: Fix) {
+      if (!alive || !point(fix.location_lat, fix.location_lng)) return
+      const old = latest.current[id]
+      if (old && (time(old) > time(fix) || (time(old) === time(fix) && old.source === "Socket" && fix.source === "Polling" && fix.is_simulating))) return
+      latest.current = { ...latest.current, [id]: fix }
+      setFixes(latest.current)
     }
-  }, [])
 
-  useEffect(() => {
-    loadDispatches()
-  }, [loadDispatches])
-
-  useEffect(() => {
-    const token = typeof window !== "undefined" ? window.localStorage.getItem("lifelink_access_token") : null
-    if (!token) return
-
-    const socket = createTopicSocket<WsLocationUpdate | WsAmbulanceUpdate>({
+    const socket = createTopicSocket<WsLocationUpdate>({
       topic: "ambulances",
-      token,
-      onMessage: (payload) => {
-        if ("location_lng" in payload && "location_lat" in payload && "ambulance_id" in payload) {
-          const update = payload as WsLocationUpdate
-          setLocations((prev) => ({
-            ...prev,
-            [update.ambulance_id]: {
-              ambulance_id: update.ambulance_id,
-              location_lng: update.location_lng,
-              location_lat: update.location_lat,
-              location_updated_at: update.timestamp,
-              simulated: update.simulated ?? true,
-              is_simulating: true,
-            },
-          }))
-          setDispatches((prev) =>
-            prev.map((d) =>
-              d.request_id === update.request_id
-                ? { ...d, request_status: update.journey_status }
-                : d
-            )
-          )
-        }
+      onStateChange: state => { if (alive) setConnection(state) },
+      onMessage: update => {
+        const entry = units.get(update?.ambulance_id)
+        if (!entry || update.type !== "location_update" || entry.request !== update.request_id) return
+        save(entry.id, {
+          ...update, location_updated_at: update.timestamp, is_simulating: update.simulated,
+          source: "Socket",
+        })
       },
-      onStateChange: setWsState,
     })
 
-    socketRef.current = socket
-    return () => {
-      socket.close()
-      socketRef.current = null
-    }
-  }, [])
-
-  useEffect(() => {
-    const poll = async () => {
-      try {
-        const data = await fetchActiveDispatches()
-        setDispatches(data)
-        const locs: Record<string, TrackingLocation> = {}
-        for (const d of data) {
-          if (d.ambulance_id) {
-            try {
-              const loc = await fetchTrackingLocation(d.ambulance_id)
-              locs[d.ambulance_id] = loc
-            } catch {
-              // Ignore
-            }
+    async function poll() {
+      if (polling || !alive) return
+      polling = true
+      const failed: string[] = []
+      const missing = records.filter(([, , id]) => {
+        const fix = latest.current[id]
+        return fix?.source !== "Socket" || Date.now() - time(fix) > 10000
+      })
+      for (let i = 0; alive && i < missing.length; i += 5) {
+        await Promise.all(missing.slice(i,i+5).map(async ([unit, , id]) => {
+          try {
+            const fix = await fetchTrackingLocation(unit)
+            if (fix.ambulance_id !== unit || !point(fix.location_lat, fix.location_lng)) failed.push(id)
+            else save(id, { ...fix, source: "Polling" })
+          } catch {
+            failed.push(id)
           }
-        }
-        setLocations(locs)
-      } catch {
-        // Ignore polling errors
+        }))
       }
+      if (alive) setFailures(failed)
+      polling = false
     }
-
-    pollIntervalRef.current = setInterval(poll, 5000)
-    return () => {
-      if (pollIntervalRef.current) {
-        clearInterval(pollIntervalRef.current)
-        pollIntervalRef.current = null
-      }
-    }
-  }, [])
-
-  if (loading) {
-    return <p className="text-xs text-ink-muted">Loading dispatch tracking...</p>
-  }
-
-  if (error) {
-    return <AlertBanner tone="warning" title="Error" description={error} />
-  }
-
-  if (dispatches.length === 0) {
-    return (
-      <EmptyState
-        title="No active dispatches"
-        description="No ambulances are currently assigned. Assign an ambulance from the dispatch console."
-      />
-    )
-  }
+    void poll()
+    const timer = window.setInterval(() => { setNow(Date.now()); void poll() }, 5000)
+    return () => { alive = false; window.clearInterval(timer); socket.close() }
+  }, [roster])
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-bold text-navy">Live Dispatcher Tracking (M4)</h2>
-        <div className="flex items-center gap-2">
-          <span
-            className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
-              wsState === "connected"
-                ? "bg-teal-50 text-teal-700"
-                : wsState === "reconnecting"
-                  ? "bg-amber-50 text-amber-700"
-                  : "bg-slate-100 text-slate-600"
-            }`}
-          >
-            {wsState === "connected" ? "Live" : wsState === "reconnecting" ? "Reconnecting..." : "Offline"}
-          </span>
-          <Button variant="secondary" size="sm" onClick={loadDispatches}>
-            Refresh
-          </Button>
+    <section className="space-y-3">
+      <div className="flex flex-wrap justify-between items-center gap-2">
+        <h2 className="font-bold">Active dispatches · Simulated GPS</h2>
+        <div className="flex items-center flex-wrap gap-2 text-xs text-ink-secondary">
+          {!!dispatches.length && <><Radio size={15} /> Socket {connection}</>}
+          <Button variant="secondary" size="sm" onClick={refresh}>Refresh assignments</Button>
         </div>
       </div>
-
-      {wsState !== "connected" && (
-        <AlertBanner
-          tone="warning"
-          title="Connection lost"
-          description="Live updates paused. Using polling fallback. Reconnecting..."
-        />
-      )}
-
-      <div className="space-y-3">
-        {dispatches.map((d) => {
-          const loc = locations[d.ambulance_id]
-          return (
-            <div
-              key={d.id}
-              className="bg-white rounded-card border border-border p-4 shadow-card space-y-2"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <p className="font-mono text-xs font-bold text-ink-muted">
-                    REQUEST {d.request_id?.slice(0, 8)}…
-                  </p>
-                  <p className="text-sm font-bold text-navy">
-                    {d.ambulance_call_sign ?? "Unknown"} · {d.priority}
-                  </p>
-                </div>
-                <StatusBadge
-                  tone={
-                    d.request_status === "assigned"
-                      ? "available"
-                      : d.request_status === "enroute_scene"
-                        ? "enroute"
-                        : "completed"
-                  }
-                  label={JOURNEY_STATUS_LABELS[d.request_status] ?? d.request_status}
-                />
-              </div>
-
-              <div className="text-xs text-ink-secondary space-y-1">
-                <p>
-                  <span className="font-semibold text-navy">Ambulance ID:</span> {d.ambulance_id}
-                </p>
-                {loc && loc.location_lng !== null && loc.location_lat !== null && (
-                  <>
-                    <p>
-                      <span className="font-semibold text-navy">Location:</span>{" "}
-                      {loc.location_lng.toFixed(6)}, {loc.location_lat.toFixed(6)}
-                    </p>
-                    <p>
-                      <span className="font-semibold text-navy">Last updated:</span>{" "}
-                      {loc.location_updated_at ?? "N/A"}
-                    </p>
-                    <p>
-                      <span className="font-semibold text-navy">Simulating:</span>{" "}
-                      {loc.is_simulating ? "Yes (SIMULATED GPS)" : "No"}
-                    </p>
-                  </>
-                )}
-                {d.address_text && (
-                  <p>
-                    <span className="font-semibold text-navy">Pickup:</span> {d.address_text}
-                  </p>
-                )}
-              </div>
-
-              {loc && loc.is_simulating && (
-                <div className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1">
-                  SIMULATED GPS — backend-controlled movement, not real vehicle tracking
-                </div>
-              )}
+      {!dispatches.length && <p className="bg-white border border-border p-5 rounded-card text-sm">{loaded ? "No active dispatches." : "Waiting for dispatch records…"}</p>}
+      {map && selected && <select className="w-full p-3 border rounded-control bg-white text-sm" aria-label="Monitor ambulance" value={selected.id} onChange={e => setChosen(e.target.value)}>
+        {dispatches.map(d => <option key={d.id} value={d.id}>{d.ambulance_call_sign || d.ambulance_id} · {d.request_id.slice(0,8)}</option>)}
+      </select>}
+      <div className={map ? "" : "grid gap-3 xl:grid-cols-2"}>
+        {(map && selected ? [selected] : dispatches).map(d => {
+          const fix = fixes[d.id]
+          const vehicle = point(fix?.location_lat, fix?.location_lng)
+          const pickup = point(d.request_location_lat, d.request_location_lng)
+          const stale = !time(fix) || now - time(fix) > staleMs
+          const failed = failures.includes(d.id) && (fix?.source !== "Socket" || stale)
+          return <article key={d.id} className="bg-white border border-border shadow-card rounded-card p-4 space-y-3 text-sm min-w-0 break-words">
+            <div className="flex flex-wrap justify-between items-center gap-2">
+              <h3 className="font-bold text-base">{d.ambulance_call_sign || d.ambulance_id}</h3>
+              <span className="bg-teal-50 text-teal-700 font-semibold rounded-full px-3 py-1 capitalize">{d.request_status.replaceAll("_"," ")}</span>
             </div>
-          )
+            <p className="text-xs text-ink-secondary break-all">Request {d.request_id}</p>
+            <p><b className="capitalize">{d.priority}</b> · {d.chief_complaint || "Emergency"}</p>
+            <p>Pickup · {d.address_text || "Address unavailable"}</p>
+            <p>Destination · {d.hospital_id ? hospitals.find(h => h.id === d.hospital_id)?.name || d.hospital_id : "Not selected"}</p>
+            <p className="text-xs text-ink-secondary">Unit status · {d.ambulance_status?.replaceAll("_", " ") || "Unknown"}
+              {d.assigned_at && " · Assigned " + new Date(d.assigned_at).toLocaleString()}</p>
+            {map && <PositionPlot vehicle={vehicle} pickup={pickup} />}
+            <div className="border-t pt-3 space-y-1">
+              <p className="font-semibold">{vehicle ? vehicle.lat.toFixed(6) + ", " + vehicle.lng.toFixed(6) : "Location unavailable"}</p>
+              {fix && <p className="text-xs text-ink-secondary">{fix.source} · {fix.is_simulating ? "Simulation running" : "Simulation inactive"} · {time(fix) ? new Date(time(fix)).toLocaleString() : "Update time unknown"}</p>}
+              {failed && <p className="text-action">GPS refresh unavailable. Retrying…</p>}
+              {fix && stale && <p className="text-warning-700">Stale or unverified location · Last known position only</p>}
+              {fix && !failed && !stale && d.request_status === "enroute_scene" &&
+                <p>Pickup ETA {fix.eta_min == null ? "unavailable" : fix.eta_min + " min"} · {fix.remaining_distance_km == null ? "Distance unavailable" : fix.remaining_distance_km + " km remaining"}</p>}
+            </div>
+          </article>
         })}
       </div>
-    </div>
+    </section>
   )
 }

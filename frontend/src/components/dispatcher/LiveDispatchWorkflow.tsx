@@ -1,324 +1,211 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
-import { apiFetch } from "@/lib/api"
-import {
-  fetchEmergencyRequests,
-  fetchRecommendations,
-  assignAmbulance,
-  type BackendRecommendation,
-  type BackendRecommendationsResponse,
-  type BackendRequest,
-} from "@/lib/dispatcher-api"
-
-interface HospitalOption {
-  id: string
-  name: string
-  diversion_status: string
-  ed_beds: number
-  icu_beds: number
-}
+import { useEffect, useRef, useState } from "react"
+import { CheckCircle2, MapPin } from "lucide-react"
 import { Button } from "@/components/ui/Button"
-import { StatusBadge } from "@/components/ui/Badge"
+import { Modal } from "@/components/ui/Modal"
 import { AlertBanner } from "@/components/ui/AlertBanner"
-import { EmptyState } from "@/components/ui/EmptyState"
+import { apiFetch, ROUTES } from "@/lib/api"
+import type { RequestResponse } from "@/lib/types"
+import {
+  assignAmbulance, fetchDispatchForRequest, fetchRecommendations,
+  type BackendRequest, type BackendRecommendation, type BackendRecommendationsResponse,
+} from "@/lib/dispatcher-api"
+import type { Hospital } from "./DispatcherConsole"
 
-export function LiveDispatchWorkflow() {
-  const [requests, setRequests] = useState<BackendRequest[]>([])
-  const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null)
-  const [recommendations, setRecommendations] =
-    useState<BackendRecommendationsResponse | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [assigning, setAssigning] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [success, setSuccess] = useState<string | null>(null)
-  const [conflict, setConflict] = useState<string | null>(null)
-  const [hospitals, setHospitals] = useState<HospitalOption[]>([])
-  const [selectedHospitalId, setSelectedHospitalId] = useState<string>("")
+interface Props {
+  request: BackendRequest
+  hospitals: Hospital[]
+  blocked: boolean
+  onBusy: (busy: boolean) => void
+  refresh: () => void
+  onFailure: (message: string) => void
+  onConfirmed: (message: string) => void
+}
 
-  const loadRequests = useCallback(async () => {
-    setLoading(true)
-    setError(null)
+function travel(unit: BackendRecommendation) {
+  const distance = unit.distance_km == null ? "Distance unavailable" : unit.distance_km.toFixed(1) + " km"
+  const eta = unit.eta_min == null ? "ETA unavailable" : unit.eta_min.toFixed(0) + " min ETA"
+  return distance + " · " + eta
+}
+
+function failure(error: unknown) {
+  const message = error instanceof Error ? error.message : ""
+  if (/token|unauthenticated|not authenticated|401/i.test(message)) return "Session unavailable. Sign in again."
+  if (/already|conflict|409|expected available|expected pending/i.test(message)) return "Request or unit changed. Review the refreshed queue. " + message
+  if (!message || message.includes("[object Object]")) return "Check the request details and connection, then refresh."
+  return message
+}
+
+export function LiveDispatchWorkflow({ request, hospitals, blocked, onBusy, refresh, onConfirmed, onFailure }: Props) {
+  const [recommendations, setRecommendations] = useState<BackendRecommendationsResponse>()
+  const [patient, setPatient] = useState<RequestResponse>()
+  const [hospitalId, setHospitalId] = useState("")
+  const [review, setReview] = useState<BackendRecommendation>()
+  const [retry, setRetry] = useState(0)
+  const [error, setError] = useState("")
+  const [detailsError, setDetailsError] = useState("")
+  const [submitting, setSubmitting] = useState(false)
+  const lock = useRef(false)
+  const id = request.id
+  const hospital = hospitals.find(h => h.id === hospitalId)
+  const invalidHospital = !!hospitalId && (!hospital || hospital.diversion_status?.toLowerCase() === "full")
+  const reload = () => { setRetry(n => n + 1); refresh() }
+
+  useEffect(() => {
+    let current = true
+    setError("")
+    setPatient(undefined)
+    setDetailsError("")
+    setRecommendations(undefined)
+    setReview(undefined)
+    apiFetch<RequestResponse>(ROUTES.EMERGENCY_REQUESTS + "/" + id)
+      .then(data => {
+        if (data.id !== id) throw new Error("Unexpected request details.")
+        if (current) setPatient(data)
+      })
+      .catch(e => { if (current) setDetailsError(failure(e)) })
+    fetchRecommendations(id).then(data => {
+      if (data.request_id !== id) throw new Error("Recommendation request mismatch. Refresh before assigning.")
+      if (current) setRecommendations(data)
+    }).catch(e => { if (current) setError("Recommendations unavailable. " + failure(e)) })
+    return () => { current = false }
+  }, [id, request.updated_at, retry])
+
+  const disabled = blocked || invalidHospital || patient?.status !== "pending" || submitting
+  const pickup = request.address_text || "Address unavailable"
+  const point = request.location_lat != null && request.location_lng != null
+    ? request.location_lat.toFixed(6) + ", " + request.location_lng.toFixed(6) : ""
+  const destination = hospital?.name || "No hospital selected"
+
+  async function confirm() {
+    if (lock.current || !review?.eligible || disabled || recommendations?.request_id !== id) return
+    lock.current = true
+    const unit = review.ambulance_id
+    const target = hospitalId || undefined
+    setSubmitting(true)
+    onBusy(true)
+    setError("")
+    let posted = false
     try {
-      const data = await fetchEmergencyRequests()
-      setRequests(data)
-      if (data.length > 0 && !selectedRequestId) {
-        setSelectedRequestId(data[0].id)
+      const [latest, liveRequest] = await Promise.all([
+        fetchRecommendations(id),
+        apiFetch<RequestResponse>(ROUTES.EMERGENCY_REQUESTS + "/" + id),
+      ])
+      if (liveRequest.id !== id || liveRequest.status !== "pending" ||
+          liveRequest.updated_at !== patient?.updated_at ||
+          liveRequest.location_lat !== request.location_lat || liveRequest.location_lng !== request.location_lng) {
+        throw new Error("Request changed. Refresh and review the latest details.")
       }
+      if (latest.request_id !== id || latest.no_availability ||
+        !latest.candidates.some(c => c.ambulance_id === unit && c.eligible)) {
+        throw new Error("The selected ambulance is no longer eligible.")
+      }
+      posted = true
+      const result = await assignAmbulance(id, unit, target)
+      if (!result.id || result.request_id !== id || result.ambulance_id !== unit ||
+          (target && result.hospital_id !== target) || result.status.toLowerCase() !== "assigned") {
+        throw new Error("Unexpected assignment response. Check active dispatches.")
+      }
+      onConfirmed(result.ambulance_call_sign + " assigned to " + id + " · " + destination)
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load requests")
-    } finally {
-      setLoading(false)
-    }
-  }, [selectedRequestId])
-
-  useEffect(() => {
-    loadRequests()
-  }, [loadRequests])
-
-  useEffect(() => {
-    async function loadHospitals() {
-      try {
-        const json = await apiFetch<HospitalOption[]>("/api/v1/hospitals")
-        setHospitals(json)
-        if (json.length > 0 && !selectedHospitalId) {
-          setSelectedHospitalId(json[0].id)
+      let reason = failure(e)
+      if (posted) {
+        try {
+          const existing = await fetchDispatchForRequest(id)
+          if (existing.request_id === id && existing.id && existing.status.toLowerCase() === "assigned") {
+            if (existing.ambulance_id === unit && (!target || existing.hospital_id === target)) {
+              onConfirmed("Verified existing assignment · " + existing.ambulance_call_sign + " · " + id)
+              return
+            }
+            reason = "Another assignment exists. Check active dispatches before proceeding."
+          }
+        } catch {
+          reason += " Assignment unconfirmed. Check active dispatches before retrying."
         }
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "Failed to load hospitals")
       }
-    }
-    loadHospitals()
-  }, [])
-
-  const loadRecommendations = useCallback(async (requestId: string) => {
-    setLoading(true)
-    setError(null)
-    setRecommendations(null)
-    try {
-      const data = await fetchRecommendations(requestId)
-      setRecommendations(data)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load recommendations")
+      onFailure(id + " · " + reason)
+      setRetry(n => n + 1)
     } finally {
-      setLoading(false)
+      setReview(undefined)
+      setSubmitting(false)
+      onBusy(false)
+      lock.current = false
+      refresh()
     }
-  }, [])
-
-  useEffect(() => {
-    if (selectedRequestId) {
-      loadRecommendations(selectedRequestId)
-    }
-  }, [selectedRequestId, loadRecommendations])
-
-  const handleAssign = useCallback(
-    async (ambulanceId: string) => {
-      if (!selectedRequestId) return
-      setAssigning(true)
-      setError(null)
-      setConflict(null)
-      setSuccess(null)
-      try {
-        const result = await assignAmbulance(selectedRequestId, ambulanceId, selectedHospitalId || undefined)
-        setSuccess(
-          `${result.ambulance_call_sign} assigned to request ${result.request_id}${result.hospital_id ? ` (hospital: ${result.hospital_id})` : ""}`
-        )
-        // Refresh data
-        await loadRequests()
-        await loadRecommendations(selectedRequestId)
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : "Assignment failed"
-        if (msg.toLowerCase().includes("conflict") || msg.includes("409")) {
-          setConflict(msg)
-        } else {
-          setError(msg)
-        }
-      } finally {
-        setAssigning(false)
-      }
-    },
-    [selectedRequestId, loadRequests, loadRecommendations]
-  )
-
-  const selectedRequest = requests.find((r) => r.id === selectedRequestId)
+  }
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-bold text-navy">Live Dispatch Workflow</h2>
-        <button
-          type="button"
-          onClick={loadRequests}
-          className="text-xs font-semibold text-info-700 hover:underline"
-        >
-          Refresh
-        </button>
-      </div>
-
-      {error && <AlertBanner tone="warning" title="Error" description={error} />}
-      {conflict && (
-        <AlertBanner tone="warning" title="Conflict" description={conflict} />
-      )}
-      {success && (
-        <AlertBanner tone="info" title="Success" description={success} />
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Request selector */}
-        <div className="bg-white rounded-card border border-border p-4 shadow-card">
-          <h3 className="text-sm font-bold text-navy mb-3">Emergency Requests</h3>
-          {loading && requests.length === 0 ? (
-            <p className="text-xs text-ink-muted">Loading...</p>
-          ) : requests.length === 0 ? (
-            <EmptyState
-              title="No requests"
-              description="No emergency requests found in the backend."
-            />
-          ) : (
-            <div className="space-y-2 max-h-[400px] overflow-y-auto">
-              {requests.map((req) => (
-                <button
-                  key={req.id}
-                  type="button"
-                  onClick={() => setSelectedRequestId(req.id)}
-                  className={`w-full text-left p-3 rounded-control border transition-colors ${
-                    selectedRequestId === req.id
-                      ? "border-teal bg-teal-50/40"
-                      : "border-border hover:bg-surface-app"
-                  }`}
-                >
-                  <p className="font-mono text-xs font-bold text-navy">{req.id}</p>
-                  <p className="text-sm font-semibold text-navy mt-1">
-                    {req.chief_complaint ?? "Emergency"}
-                  </p>
-                  <p className="text-xs text-ink-secondary mt-0.5">
-                    {req.address_text ?? "No address"} · {req.priority}
-                  </p>
-                  <div className="mt-2">
-                    <StatusBadge
-                      tone={
-                        req.status === "pending"
-                          ? "available"
-                          : req.status === "assigned"
-                            ? "enroute"
-                            : "cancelled"
-                      }
-                      label={req.status}
-                    />
-                  </div>
-                </button>
-              ))}
-            </div>
-          )}
+    <div className="min-w-0 space-y-4 break-words">
+      <section className="rounded-card bg-white border border-border shadow-card p-4 space-y-3">
+        <div className="flex flex-wrap justify-between items-center gap-2">
+          <h2 className="text-lg font-bold">{request.chief_complaint || "Emergency details"}</h2>
+          <Button size="sm" variant="secondary" disabled={submitting} onClick={() => { setError(""); reload() }}>Refresh review</Button>
         </div>
-
-        {/* Recommendations */}
-        <div className="lg:col-span-2 bg-white rounded-card border border-border p-4 shadow-card">
-          <div className="mb-3">
-            <label className="block text-xs font-semibold text-navy mb-1.5">
-              Receiving hospital
-            </label>
-            <select
-              value={selectedHospitalId}
-              onChange={(e) => setSelectedHospitalId(e.target.value)}
-              className="w-full min-h-[42px] px-3 rounded-control border border-border-strong bg-white text-xs text-navy"
-            >
-              <option value="">No hospital selected</option>
-              {hospitals.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {h.name} ({h.diversion_status} · ED {h.ed_beds})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <h3 className="text-sm font-bold text-navy mb-3">
-            Recommendations for {selectedRequestId ?? "—"}
-          </h3>
-
-          {loading && !recommendations ? (
-            <p className="text-xs text-ink-muted">Loading recommendations...</p>
-          ) : !recommendations ? (
-            <EmptyState
-              title="Select a request"
-              description="Choose an emergency request to see ambulance recommendations."
-            />
-          ) : recommendations.no_availability ? (
-            <AlertBanner
-              tone="warning"
-              title="No eligible ambulances"
-              description={recommendations.message}
-            />
-          ) : (
-            <div className="space-y-3">
-              {recommendations.candidates.map((cand: BackendRecommendation, idx: number) => (
-                <div
-                  key={cand.ambulance_id}
-                  className={`rounded-card border p-4 ${
-                    cand.eligible
-                      ? idx === 0
-                        ? "border-teal bg-teal-50/40"
-                        : "border-border bg-surface-app/60"
-                      : "border-border bg-gray-50 opacity-70"
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-base font-bold text-navy">
-                          {cand.call_sign}
-                        </span>
-                        {cand.eligible && idx === 0 && (
-                          <span className="text-[10px] font-bold uppercase tracking-wide bg-teal text-white px-1.5 py-0.5 rounded">
-                            Recommended
-                          </span>
-                        )}
-                        {!cand.eligible && (
-                          <span className="text-[10px] font-bold uppercase tracking-wide bg-gray-400 text-white px-1.5 py-0.5 rounded">
-                            Ineligible
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-ink-secondary mt-0.5">
-                        {cand.distance_km != null
-                          ? `${cand.distance_km.toFixed(1)} km`
-                          : "N/A"}{" "}
-                        ·{" "}
-                        {cand.eta_min != null
-                          ? `${cand.eta_min.toFixed(0)} min ETA`
-                          : "N/A ETA"}
-                      </p>
-                      <p className="text-xs text-ink-muted mt-1">
-                        {cand.explanation}
-                      </p>
-                      <div className="flex gap-2 mt-2 text-[11px]">
-                        <span
-                          className={
-                            cand.suitability.availability
-                              ? "text-teal-700"
-                              : "text-red-600"
-                          }
-                        >
-                          Availability:{" "}
-                          {cand.suitability.availability ? "✓" : "✗"}
-                        </span>
-                        <span
-                          className={
-                            cand.suitability.crew
-                              ? "text-teal-700"
-                              : "text-red-600"
-                          }
-                        >
-                          Crew: {cand.suitability.crew ? "✓" : "✗"}
-                        </span>
-                        <span
-                          className={
-                            cand.suitability.equipment
-                              ? "text-teal-700"
-                              : "text-red-600"
-                          }
-                        >
-                          Equipment: {cand.suitability.equipment ? "✓" : "✗"}
-                        </span>
-                      </div>
-                    </div>
-                    {cand.eligible && selectedRequest?.status === "pending" && (
-                      <Button
-                        variant={idx === 0 ? "primary" : "secondary"}
-                        size="sm"
-                        disabled={assigning}
-                        onClick={() => handleAssign(cand.ambulance_id)}
-                      >
-                        {assigning ? "Assigning..." : "Assign"}
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+        <p className="text-xs text-ink-secondary break-all">{id} · {request.priority} · {request.status}</p>
+        <div className="bg-surface-app rounded-control p-3 flex gap-2">
+          <MapPin className="shrink-0 text-action" size={18} />
+          <div className="min-w-0"><strong>{pickup}</strong><p className="text-xs mt-1">{point || "Pickup coordinates unavailable"}</p></div>
         </div>
-      </div>
+        {detailsError && <AlertBanner tone="warning" title="Patient details unavailable" description={detailsError} />}
+        {patient && <>
+          {patient.is_dead_unresponsive && <AlertBanner tone="error" title="Unresponsive indicator reported" />}
+          <dl className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
+            {[["Age", patient.patient_age], ["Sex", patient.patient_sex], ["Triage score", patient.triage_score],
+              ["Symptoms", patient.symptoms?.join(", ") || undefined]].map(([key,value]) =>
+              <div key={key}><dt className="text-xs text-ink-secondary">{key}</dt><dd>{value ?? "Not provided"}</dd></div>)}
+          </dl>
+          {patient.status !== "pending" && <AlertBanner tone="warning" title="Request no longer pending" />}
+        </>}
+        <label className="block text-sm font-semibold">Receiving hospital (optional)
+          <select disabled={submitting} value={hospitalId} onChange={e => setHospitalId(e.target.value)}
+            className="mt-2 block w-full min-h-[44px] border border-border-strong rounded-control px-2 bg-white font-normal">
+            <option value="">No hospital selected</option>
+            {hospitals.map(h => <option key={h.id} value={h.id} disabled={h.diversion_status?.toLowerCase() === "full"}>
+              {h.name} · Diversion {h.diversion_status || "unknown"} · ED beds {h.ed_beds ?? "—"}
+            </option>)}
+          </select>
+        </label>
+        {invalidHospital && <AlertBanner tone="warning" title="Select another receiving hospital" />}
+      </section>
+      {error && <AlertBanner tone="error" title="Review required" description={error} />}
+      <section className="space-y-3">
+        <h2 className="font-bold">Smart Response recommendations</h2>
+        {!recommendations && !error && <p role="status">Checking eligible ambulances…</p>}
+        {recommendations?.no_availability && <AlertBanner tone="warning" title="No eligible ambulances" description={recommendations.message} />}
+        {recommendations?.candidates.map(unit => {
+          const best = unit.eligible && recommendations.recommended_ambulance_id === unit.ambulance_id
+          return <article key={unit.ambulance_id} className={"space-y-3 border rounded-card p-4 bg-white " + (best ? "border-teal" : "border-border")}>
+            <div className="flex flex-wrap justify-between gap-2">
+              <strong>{unit.call_sign}</strong>
+              <span className={unit.eligible ? "font-semibold text-teal-700 text-sm" : "font-semibold text-action text-sm"}>
+                {best ? "Recommended" : unit.eligible ? "Eligible" : "Ineligible"}
+              </span>
+            </div>
+            <p className="text-sm font-semibold">{travel(unit)}</p>
+            <p className="text-sm text-ink-secondary">{unit.explanation}</p>
+            <div className="flex flex-wrap gap-3 text-xs">
+              {Object.entries(unit.suitability).map(([name, ok]) => <span key={name} className={"capitalize " + (ok ? "text-teal-700" : "text-action")}>
+                {ok && <CheckCircle2 size={14} className="inline mr-1" />}{name} · {ok == null ? "Unknown" : ok ? "Yes" : "No"}
+              </span>)}
+            </div>
+            {unit.eligible && !recommendations.no_availability &&
+              <Button disabled={disabled} onClick={() => setReview(unit)}>Review {unit.call_sign}</Button>}
+          </article>
+        })}
+      </section>
+      <Modal open={!!review} onClose={() => { if (!lock.current) setReview(undefined) }} title="Confirm assignment" eyebrow="Dispatch review">
+        {review && <div className="space-y-3 text-sm break-words">
+          <p className="break-all">{id}</p>
+          <p><b>{request.priority} · {request.chief_complaint || "Emergency"}</b></p>
+          <p>Pickup · {pickup} {point}</p>
+          <p>Receiving hospital · {destination}</p>
+          <p><b>{review.call_sign} · Eligible</b> · {travel(review)}</p>
+          {invalidHospital && <p role="alert">Hospital no longer available. Go back to update it.</p>}
+          <Button fullWidth disabled={disabled} loading={submitting} onClick={confirm}>Confirm assignment</Button>
+          <Button fullWidth variant="secondary" disabled={submitting} onClick={() => setReview(undefined)}>Go back</Button>
+        </div>}
+      </Modal>
     </div>
   )
 }
