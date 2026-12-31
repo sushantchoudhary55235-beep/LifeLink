@@ -21,7 +21,7 @@ import {
   User,
 } from "lucide-react"
 import { useDemo } from "@/lib/demo-store"
-import { apiFetch, ROUTES } from "@/lib/api"
+import { fetchCurrentUser, type UserProfile } from "@/lib/user-api"
 import { AppShell, type ShellNavItem } from "@/components/ui/AppShell"
 import { Button } from "@/components/ui/Button"
 import { PriorityBadge, stageToBadge, StatusBadge } from "@/components/ui/Badge"
@@ -52,24 +52,29 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
   } = useDemo()
   const { showToast } = useToast()
 
-  const [liveRequests, setLiveRequests] = useState<
-    Array<{ id: string; priority: string; status: string; address_text?: string; created_at: string }>
-  >([])
-  const [liveRequestsError, setLiveRequestsError] = useState<string | null>(null)
-  const [liveRequestsLoading, setLiveRequestsLoading] = useState(true)
+  const [profile, setProfile] = useState<UserProfile | null>(null)
+  const [profileLoading, setProfileLoading] = useState(true)
+  const [profileError, setProfileError] = useState<string | null>(null)
+
   useEffect(() => {
-    setLiveRequestsLoading(true)
-    setLiveRequestsError(null)
-    apiFetch<Array<{ id: string; priority: string; status: string; address_text?: string; created_at: string }>>(
-      ROUTES.EMERGENCY_REQUESTS
-    )
-      .then((data) => setLiveRequests(data))
-      .catch((err) => {
-        setLiveRequests([])
-        setLiveRequestsError(err instanceof Error ? err.message : "Failed to load backend requests")
+    let cancelled = false
+    fetchCurrentUser()
+      .then((data) => {
+        if (!cancelled) setProfile(data)
       })
-      .finally(() => setLiveRequestsLoading(false))
+      .catch((error) => {
+        if (!cancelled) setProfileError(error instanceof Error ? error.message : "Unable to load patient profile")
+      })
+      .finally(() => {
+        if (!cancelled) setProfileLoading(false)
+      })
+    return () => { cancelled = true }
   }, [])
+
+  const patientName = profile
+    ? [profile.first_name, profile.last_name].filter(Boolean).join(" ") || profile.email
+    : "Patient"
+  const patientInitials = patientName.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase()
 
   const initialTab = (searchParams.get("tab") as PatientTab | null) ?? defaultTab ?? "home"
   const [tab, setTab] = useState<PatientTab>(initialTab)
@@ -138,8 +143,8 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
                   ? "Notifications"
                   : "Patient Portal"
       }
-      portalSubtitle="Juniper District · Demo"
-      userLabel="Alex Morgan"
+      portalSubtitle={profileLoading ? "Loading your profile..." : "Your emergency assistance dashboard"}
+      userLabel={patientName}
       userRole="Patient"
       navItems={navItems}
       activeId={tab}
@@ -168,7 +173,7 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
             <div className="lg:col-span-7 space-y-5">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                  Hello, Alex
+                  Hello, {patientName}
                 </p>
                 <h2 className="text-[26px] sm:text-[28px] font-bold text-navy mt-0.5">
                   Request emergency transport
@@ -256,27 +261,6 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
                   </div>
                 ) : (
                   <p className="text-sm text-ink-secondary">No active request in progress.</p>
-                )}
-              </div>
-
-              <div className="bg-white rounded-card border border-border p-5 shadow-card">
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-sm font-bold text-navy">Live backend requests</h3>
-                </div>
-                {liveRequests.length === 0 ? (
-                  <p className="text-sm text-ink-secondary">No requests saved in the backend yet.</p>
-                ) : (
-                  <ul className="space-y-2">
-                    {liveRequests.map((r) => (
-                      <li key={r.id} className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-mono font-bold text-navy truncate">{r.id.slice(0, 8)}…</span>
-                        <span className="text-ink-secondary truncate">{r.address_text ?? "—"}</span>
-                        <span className="font-semibold uppercase text-ink-muted">
-                          {r.priority} · {r.status}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
                 )}
               </div>
 
@@ -715,11 +699,21 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
         <div className="max-w-3xl mx-auto space-y-4">
           <div className="bg-white rounded-card border border-border p-5 shadow-card flex items-center gap-4">
             <div className="h-14 w-14 rounded-full bg-navy text-white text-lg font-bold flex items-center justify-center shrink-0">
-              AM
+              {profileLoading ? "…" : patientInitials}
             </div>
-            <div>
-              <h2 className="text-xl font-bold text-navy">Alex Morgan</h2>
-              <p className="text-sm text-ink-secondary">alex.morgan@demo.local · (202) 555-0148</p>
+            <div className="min-w-0">
+              <h2 className="text-xl font-bold text-navy">
+                {profileLoading ? "Loading profile..." : patientName}
+              </h2>
+              {profileError ? (
+                <p className="text-sm text-red-600">{profileError}</p>
+              ) : (
+                <>
+                  <p className="text-sm text-ink-secondary">{profile?.email ?? "Email unavailable"}</p>
+                  <p className="text-sm text-ink-secondary">{profile?.phone ?? "Phone unavailable"}</p>
+                </>
+              )}
+              {profile && <p className="text-xs text-ink-muted mt-1">Account status: {profile.is_active ? "Active" : "Inactive"}</p>}
             </div>
           </div>
 
@@ -755,7 +749,7 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
 
           <div className="flex items-start gap-2 text-xs text-ink-muted pt-2">
             <ShieldCheck className="h-4 w-4 text-teal shrink-0" aria-hidden="true" />
-            <span>Demo profile using fictional patient information.</span>
+            <span>Profile details are loaded from your authenticated LifeLink account. Other portal sections may still show prototype data.</span>
           </div>
         </div>
       )}
@@ -765,7 +759,7 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
         open={cancelOpen}
         onClose={() => setCancelOpen(false)}
         title="Cancel this request?"
-        description="The dispatcher will be notified. An assigned crew may already be on the way. The request will remain visible with its final cancelled status."
+        description="This action currently updates the prototype request state only. If an ambulance has been assigned, contact the dispatcher directly rather than relying on this demo control."
         size="sm"
       >
         <div className="flex flex-col-reverse sm:flex-row gap-2.5">
@@ -778,7 +772,7 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
             onClick={() => {
               if (activeRequest) {
                 cancelRequest(activeRequest.id)
-                showToast("Request cancelled", "warning", `${activeRequest.id} was marked cancelled.`)
+                showToast("Prototype request updated", "warning", `${activeRequest.id} was marked cancelled in the demo state.`)
               }
               setCancelOpen(false)
             }}

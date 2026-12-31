@@ -20,7 +20,6 @@ import {
   type DemoPriority,
   type PresetAddress,
 } from "@/lib/mock-data"
-import { useDemo } from "@/lib/demo-store"
 import { apiFetch, ROUTES } from "@/lib/api"
 import { Button } from "@/components/ui/Button"
 import { Modal } from "@/components/ui/Modal"
@@ -47,7 +46,7 @@ export function BookingFlow({ onSubmitted, onCancel }: BookingFlowProps) {
   // Step 2: Details
   const [category, setCategory] = useState<string>("Chest pain")
   const [priority, setPriority] = useState<DemoPriority>("critical")
-  const [contactPhone, setContactPhone] = useState("(202) 555-0148")
+  const [contactPhone, setContactPhone] = useState("")
   const [patientCount, setPatientCount] = useState(1)
   const [isUnresponsive, setIsUnresponsive] = useState(false)
   const [patientName, setPatientName] = useState("")
@@ -395,7 +394,7 @@ export function BookingFlow({ onSubmitted, onCancel }: BookingFlowProps) {
                   type="tel"
                   value={contactPhone}
                   onChange={(e) => setContactPhone(e.target.value)}
-                  placeholder="(202) 555-0148"
+                  placeholder="Enter a reachable phone number"
                   className="w-full min-h-[44px] pl-10 pr-3.5 rounded-control border border-border-strong bg-white text-sm text-navy outline-none focus:border-info"
                 />
               </div>
