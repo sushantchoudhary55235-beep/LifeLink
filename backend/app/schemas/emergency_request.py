@@ -8,7 +8,18 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from app.models.enums import CancellationReason, RequestPriority, RequestStatus
+from app.models.enums import AmbulanceStatus, CancellationReason, RequestPriority, RequestStatus
+
+
+class RequestAmbulanceInfo(BaseModel):
+    """Nested ambulance info returned with an emergency request."""
+
+    id: UUID
+    call_sign: str
+    location_lat: float | None = None
+    location_lng: float | None = None
+    status: str | None = None
+    eta_min: float | None = None
 
 
 class RequestCreate(BaseModel):
@@ -42,6 +53,14 @@ class RequestCreate(BaseModel):
     chief_complaint: Annotated[
         str | None,
         Field(default=None, max_length=500, description="Short description of the emergency"),
+    ] = None
+    emergency_type: Annotated[
+        str | None,
+        Field(
+            default=None,
+            max_length=50,
+            description="Emergency type for facility matching (e.g., cardiac, trauma, pediatric, neuro, general)",
+        ),
     ] = None
     symptoms: Annotated[
         list[str] | None,
@@ -112,6 +131,11 @@ class RequestResponse(BaseModel):
     cancelled_by: UUID | None
     cancellation_reason: CancellationReason | None
     cancellation_note: str | None
+    ambulance_id: UUID | None = None
+    ambulance_call_sign: str | None = None
+    hospital_id: UUID | None = None
+    hospital_name: str | None = None
+    ambulance: RequestAmbulanceInfo | None = None
 
 
 class RequestStatusUpdate(BaseModel):

@@ -2,9 +2,11 @@
 
 import { useState, type ReactNode } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import {
   ChevronLeft,
   ChevronRight,
+  LogOut,
   Menu,
   RotateCcw,
   X,
@@ -12,6 +14,8 @@ import {
 } from "lucide-react"
 import { Logo } from "./Logo"
 import { useDemo } from "@/lib/demo-store"
+import { useAuth } from "@/lib/auth-context"
+import { normalizeRole } from "@/lib/auth"
 
 export interface ShellNavItem {
   id: string
@@ -36,12 +40,12 @@ interface AppShellProps {
 }
 
 const roleLinks = [
-  { href: "/patient", label: "Patient" },
-  { href: "/dispatch", label: "Dispatch" },
-  { href: "/driver", label: "Driver" },
-  { href: "/hospital", label: "Hospital" },
-  { href: "/admin", label: "Admin" },
-]
+  { href: "/patient", label: "Patient", role: "PATIENT" },
+  { href: "/dispatch", label: "Dispatch", role: "DISPATCHER" },
+  { href: "/driver", label: "Driver / EMT", role: "EMT" },
+  { href: "/hospital", label: "Hospital", role: "HOSPITAL_STAFF" },
+  { href: "/admin", label: "Admin", role: "ADMIN" },
+] as const
 
 export function AppShell({
   portalLabel,
@@ -58,16 +62,36 @@ export function AppShell({
 }: AppShellProps) {
   const [collapsed, setCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [loggingOut, setLoggingOut] = useState(false)
   const { resetDemo, trackingPaused, wsState } = useDemo()
+  const { user, role, logout } = useAuth()
+  const router = useRouter()
 
   const isDark = sidebarTheme === "dark"
   const bottomItems = navItems.slice(0, bottomNavMax)
+  const canonicalRole = role ?? normalizeRole(user?.role)
+  const visibleRoleLinks = roleLinks.filter((rl) => rl.role === canonicalRole)
+  const displayName =
+    [user?.first_name, user?.last_name].filter(Boolean).join(" ") || userLabel
+  const displayRole = canonicalRole ?? userRole
+
+  const handleLogout = async () => {
+    if (loggingOut) return
+    setLoggingOut(true)
+    try {
+      await logout()
+      setMobileMenuOpen(false)
+      router.replace("/")
+    } finally {
+      setLoggingOut(false)
+    }
+  }
 
   return (
-    <div className="min-h-screen flex bg-surface-app text-navy">
+    <div className="h-screen flex overflow-hidden bg-surface-app text-navy">
       {/* Desktop Sidebar */}
       <aside
-        className={`hidden lg:flex flex-col shrink-0 sticky top-0 h-screen transition-all duration-200 border-r ${
+        className={`hidden lg:flex flex-col shrink-0 h-screen sticky top-0 transition-all duration-200 border-r ${
           collapsed ? "w-[76px]" : "w-[252px]"
         } ${
           isDark
@@ -158,7 +182,7 @@ export function AppShell({
 
         {/* Workspace Footer & Role Jump */}
         <div
-          className={`p-3 border-t space-y-3 ${
+          className={`mt-auto p-3 border-t space-y-3 ${
             isDark ? "border-navy-800" : "border-border"
           }`}
         >
@@ -170,14 +194,14 @@ export function AppShell({
                 }`}
               >
                 <p className="font-semibold uppercase tracking-wider opacity-80">
-                  Simulated Workspace
+                  Workspace
                 </p>
                 <p className={`font-semibold mt-0.5 ${isDark ? "text-white" : "text-navy"}`}>
-                  Juniper District
+                  No region selected
                 </p>
               </div>
               <div className="flex flex-wrap gap-1">
-                {roleLinks.map((rl) => (
+                {visibleRoleLinks.map((rl) => (
                   <Link
                     key={rl.href}
                     href={rl.href}
@@ -190,6 +214,19 @@ export function AppShell({
                     {rl.label}
                   </Link>
                 ))}
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  disabled={loggingOut}
+                  className={`text-[11px] font-medium px-2 py-1 rounded transition-colors inline-flex items-center gap-1 disabled:opacity-60 ${
+                    isDark
+                      ? "bg-navy-800 text-slate-300 hover:bg-white/15 hover:text-white"
+                      : "bg-surface-app text-ink-secondary hover:bg-navy-50 hover:text-navy"
+                  }`}
+                >
+                  <LogOut className="h-3 w-3" aria-hidden="true" />
+                  {loggingOut ? "Signing out…" : "Sign out"}
+                </button>
               </div>
             </>
           )}
@@ -200,7 +237,7 @@ export function AppShell({
                   isDark ? "bg-teal text-white" : "bg-navy text-white"
                 }`}
               >
-                {userLabel
+                {displayName
                   .split(" ")
                   .map((p) => p[0])
                   .slice(0, 2)
@@ -209,10 +246,10 @@ export function AppShell({
               {!collapsed && (
                 <div className="min-w-0">
                   <p className={`text-xs font-semibold truncate ${isDark ? "text-white" : "text-navy"}`}>
-                    {userLabel}
+                    {displayName}
                   </p>
                   <p className={`text-[11px] truncate ${isDark ? "text-slate-400" : "text-ink-muted"}`}>
-                    {userRole}
+                    {displayRole}
                   </p>
                 </div>
               )}
@@ -222,9 +259,9 @@ export function AppShell({
       </aside>
 
       {/* Main Column */}
-      <div className="flex-1 min-w-0 flex flex-col">
+      <div className="flex-1 min-w-0 flex flex-col h-screen min-h-0">
         {/* Top Header */}
-        <header className="sticky top-0 z-30 h-16 bg-white/95 backdrop-blur border-b border-border px-4 lg:px-6 flex items-center justify-between gap-3">
+        <header className="shrink-0 z-30 h-16 bg-white/95 backdrop-blur border-b border-border px-4 lg:px-6 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -263,7 +300,7 @@ export function AppShell({
                   trackingPaused ? "bg-warning" : wsState === "connected" ? "bg-teal" : "bg-slate-400"
                 }`}
               />
-              {trackingPaused ? "Paused" : wsState === "connected" ? "Live WS" : "Demo data"}
+              {trackingPaused ? "Paused" : wsState === "connected" ? "Live WS" : "Offline"}
             </span>
             <button
               type="button"
@@ -274,11 +311,24 @@ export function AppShell({
             >
               <RotateCcw className="h-4 w-4" aria-hidden="true" />
             </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              disabled={loggingOut}
+              title="Sign out"
+              aria-label="Sign out"
+              className="h-10 px-3 inline-flex items-center justify-center gap-1.5 rounded-control border border-border bg-white text-ink-secondary hover:text-navy hover:bg-surface-app disabled:opacity-60"
+            >
+              <LogOut className="h-4 w-4" aria-hidden="true" />
+              <span className="hidden sm:inline text-xs font-semibold">
+                {loggingOut ? "Signing out…" : "Sign out"}
+              </span>
+            </button>
           </div>
         </header>
 
         {/* Scrollable Content */}
-        <main className="flex-1 min-w-0 px-4 py-5 lg:px-6 lg:py-6 pb-24 lg:pb-8">
+        <main className="flex-1 min-w-0 overflow-y-auto px-4 py-5 lg:px-6 lg:py-6 pb-24 lg:pb-8">
           {children}
         </main>
       </div>
@@ -381,10 +431,10 @@ export function AppShell({
 
               <div className="pt-4 mt-4 border-t border-navy-800">
                 <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  Switch workspace
+                  My workspace
                 </p>
                 <div className="grid grid-cols-2 gap-1.5 px-2">
-                  {roleLinks.map((rl) => (
+                  {visibleRoleLinks.map((rl) => (
                     <Link
                       key={rl.href}
                       href={rl.href}
@@ -394,6 +444,14 @@ export function AppShell({
                       {rl.label}
                     </Link>
                   ))}
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    disabled={loggingOut}
+                    className="text-center text-xs font-semibold py-2 rounded-control bg-navy-800 text-slate-200 hover:bg-white/15 disabled:opacity-60"
+                  >
+                    {loggingOut ? "Signing out…" : "Sign out"}
+                  </button>
                 </div>
               </div>
             </div>

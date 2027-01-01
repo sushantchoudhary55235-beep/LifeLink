@@ -33,36 +33,39 @@ async def _ensure_enum_types(engine: Any) -> None:
         "CREATE TYPE contacttype AS ENUM ('email', 'phone', 'sms')",
         "CREATE TYPE resourcestatus AS ENUM ('active', 'inactive', 'maintenance')",
         "CREATE TYPE hospitalstatus AS ENUM ('operational', 'saturated', 'diverting')",
+        "CREATE TYPE hospital_diversion AS ENUM ('normal', 'partial', 'full')",
         "CREATE TYPE ward_type AS ENUM ("
         "'ED', 'TRAUMA', 'ICU', 'CCU', 'PICU', 'NICU', 'MED_SURG', 'PSYCH', "
         "'BURN', 'STEP_DOWN')",
         "CREATE TYPE bed_status AS ENUM ("
         "'operational', 'maintenance', 'isolated', 'staffed', 'unstaffed')",
-        "CREATE TYPE crewrole AS ENUM ('lead', 'crew', 'driver', 'student')",
+        "CREATE TYPE crew_role AS ENUM ('lead', 'crew', 'driver', 'student')",
         "CREATE TYPE user_role AS ENUM ('PATIENT', 'DISPATCHER', 'EMT', 'HOSPITAL_STAFF', 'ADMIN', 'SYSTEM')",
-        "CREATE TYPE requestpriority AS ENUM ('critical', 'urgent', 'standard', 'low')",
-        "CREATE TYPE requeststatus AS ENUM ("
+        "CREATE TYPE user_approval_status AS ENUM ('pending', 'approved', 'rejected')",
+        "CREATE TYPE guest_session_status AS ENUM ('ACTIVE', 'CONVERTED', 'REVOKED', 'EXPIRED')",
+        "CREATE TYPE request_priority AS ENUM ('critical', 'urgent', 'standard', 'low')",
+        "CREATE TYPE request_status AS ENUM ("
         "'pending', 'assigned', 'enroute_scene', 'on_scene', 'transporting', "
         "'at_hospital', 'closed', 'cancelled')",
-        "CREATE TYPE ambulancestatus AS ENUM ("
+        "CREATE TYPE ambulance_status AS ENUM ("
         "'available', 'assigned', 'enroute_scene', 'on_scene', 'transporting', "
         "'at_hospital', 'returning', 'maintenance', 'out_of_service')",
-        "CREATE TYPE dispatchstatus AS ENUM ("
+        "CREATE TYPE dispatch_status AS ENUM ("
         "'ASSIGNED', 'ENROUTE_SCENE', 'ON_SCENE', 'TRANSPORTING', "
         "'AT_HOSPITAL', 'COMPLETED', 'CANCELLED')",
-        "CREATE TYPE licensetype AS ENUM ('EMT', 'AEMT', 'PARAMEDIC', 'RN', 'PA')",
-        "CREATE TYPE readinessstatus AS ENUM ("
+        "CREATE TYPE license_type AS ENUM ('EMT', 'AEMT', 'PARAMEDIC', 'RN', 'PA')",
+        "CREATE TYPE readiness_status AS ENUM ("
         "'notified', 'acknowledged', 'ready', 'standby', 'divert')",
-        "CREATE TYPE notificationtype AS ENUM ("
+        "CREATE TYPE notification_type AS ENUM ("
         "'request_created', 'request_assigned', 'request_updated', "
         "'ambulance_assigned', 'ambulance_status', 'hospital_alert', "
         "'hospital_divert', 'handoff_complete', 'surge_activated')",
-        "CREATE TYPE notificationchannel AS ENUM ('websocket', 'sms', 'push', 'email', 'in_app')",
-        "CREATE TYPE notificationstatus AS ENUM ('pending', 'sent', 'delivered', 'read', 'failed')",
-        "CREATE TYPE overridereason AS ENUM ("
+        "CREATE TYPE notification_channel AS ENUM ('websocket', 'sms', 'push', 'email', 'in_app')",
+        "CREATE TYPE notification_status AS ENUM ('pending', 'sent', 'delivered', 'read', 'failed')",
+        "CREATE TYPE override_reason AS ENUM ("
         "'local_knowledge', 'traffic', 'crew_preference', "
         "'hospital_relationship', 'other')",
-        "CREATE TYPE cancellationreason AS ENUM ("
+        "CREATE TYPE cancellation_reason AS ENUM ("
         "'duplicate', 'false_alarm', 'patient_refused', "
         "'handled_by_other', 'other')",
     ]

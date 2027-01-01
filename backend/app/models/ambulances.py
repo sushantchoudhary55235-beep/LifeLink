@@ -35,7 +35,12 @@ class Ambulance(BaseModel):
     )
     base_station: Mapped[str | None] = mapped_column(String(100), nullable=True)
     status: Mapped[AmbulanceStatus] = mapped_column(
-        Enum(AmbulanceStatus, values_callable=lambda x: [e.value for e in x]),
+        Enum(
+            AmbulanceStatus,
+            values_callable=lambda x: [e.value for e in x],
+            name="ambulance_status",
+            create_type=False,
+        ),
         default=AmbulanceStatus.AVAILABLE,
         nullable=False,
     )

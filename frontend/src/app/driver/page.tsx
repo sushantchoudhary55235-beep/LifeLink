@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { ProtectedRoute } from "@/components/auth/ProtectedRoute"
 import { DriverWorkspace } from "@/components/driver/DriverWorkspace"
 
 export const metadata: Metadata = {
@@ -6,5 +7,9 @@ export const metadata: Metadata = {
 }
 
 export default function DriverPage() {
-  return <DriverWorkspace />
+  return (
+    <ProtectedRoute allowedRoles={["EMT"]}>
+      <DriverWorkspace />
+    </ProtectedRoute>
+  )
 }

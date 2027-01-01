@@ -17,7 +17,8 @@ import {
 } from "lucide-react"
 import Navbar from "@/components/navbar"
 import Footer from "@/components/footer"
-import { LandingHeroPreview } from "@/components/LandingHeroPreview"
+import { LandingAuthLink } from "@/components/LandingAuthLink"
+import { AmbulanceHeroImage } from "@/components/AmbulanceHeroImage"
 
 export const metadata: Metadata = {
   title: "LifeLink | Emergency care, connected.",
@@ -146,50 +147,40 @@ export default function HomePage() {
 
       <main className="flex-1">
         {/* Hero — Dark Navy #101D32 matching Figma Sheet 1 */}
-        <section className="bg-navy text-white border-b border-navy-800">
+        <section className="relative bg-navy text-white border-b border-navy-800 min-h-[70vh] sm:min-h-[85vh]">
           <div className="ll-container py-12 sm:py-16 lg:py-20">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-              <div className="lg:col-span-6 space-y-6">
-                <div className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/15 px-3 py-1 text-xs font-semibold tracking-wide uppercase text-slate-200">
-                  <span className="h-2 w-2 rounded-full bg-teal" aria-hidden="true" />
-                  Emergency Coordination Platform · Demo
-                </div>
-
-                <h1 className="text-[36px] sm:text-[44px] lg:text-[48px] font-bold leading-[1.1] tracking-tight text-white">
-                  Emergency care,
-                  <br />
-                  connected.
-                </h1>
-
-                <p className="text-base sm:text-lg text-slate-300 leading-relaxed max-w-xl">
-                  Connecting emergencies to timely care. One clear experience for
-                  patients, dispatch, ambulance crews, and hospital teams.
-                </p>
-
-                <div className="flex flex-col sm:flex-row gap-3 pt-1">
-                  <Link
-                    href="/patient?tab=book"
-                    className="inline-flex items-center justify-center gap-2 min-h-[48px] px-6 rounded-control bg-action hover:bg-action-hover text-white text-[15px] font-semibold transition-colors shadow-sm"
-                  >
-                    Request ambulance
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </Link>
-                  <Link
-                    href="/patient?tab=track"
-                    className="inline-flex items-center justify-center gap-2 min-h-[48px] px-6 rounded-control bg-white/10 hover:bg-white/15 border border-white/20 text-white text-[15px] font-semibold transition-colors"
-                  >
-                    Track existing request
-                  </Link>
-                </div>
-
-                <p className="text-xs text-slate-400">
-                  Simulated demonstration environment. If this is a real emergency, call your local emergency number.
-                </p>
+            {/* Ambulance background image with gradient fallback */}
+            <AmbulanceHeroImage />
+            {/* Drop your ambulance photo at: frontend/public/images/hero-ambulance.jpg */}
+            <div className="max-w-2xl space-y-6 relative z-10">
+              <div className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/15 px-3 py-1 text-xs font-semibold tracking-wide uppercase text-slate-200">
+                <span className="h-2 w-2 rounded-full bg-teal" aria-hidden="true" />
+                Emergency Coordination Platform · Demo
               </div>
 
-              <div className="lg:col-span-6">
-                <LandingHeroPreview />
+              <h1 className="text-[36px] sm:text-[44px] lg:text-[48px] font-bold leading-[1.1] tracking-tight text-white">
+                Emergency care,
+                <br />
+                connected.
+              </h1>
+
+              <p className="text-base sm:text-lg text-slate-300 leading-relaxed max-w-xl">
+                Connecting emergencies to timely care. One clear experience for
+                patients, dispatch, ambulance crews, and hospital teams.
+              </p>
+
+              <div className="flex flex-col sm:flex-row gap-3 pt-1">
+                <Link
+                  href="/patient?tab=track"
+                  className="inline-flex items-center justify-center gap-2 min-h-[48px] px-6 rounded-control bg-white/10 hover:bg-white/15 border border-white/20 text-white text-[15px] font-semibold transition-colors active:scale-[0.97] transition-transform"
+                >
+                  Track existing request
+                </Link>
               </div>
+
+              <p className="text-xs text-slate-400">
+                Simulated demonstration environment. If this is a real emergency, call your local emergency number.
+              </p>
             </div>
 
             {/* 4-Step Emergency Care Journey Strip */}
@@ -224,23 +215,20 @@ export default function HomePage() {
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-teal-700 mb-1">
-                  Interactive Demonstration
+                  Interactive Demonstration · Public simulated product demonstration
                 </p>
                 <h2 className="text-xl sm:text-2xl font-bold text-navy">
                   From emergency request to coordinated care.
                 </h2>
                 <p className="text-sm text-ink-secondary mt-1 max-w-2xl">
-                  One shared request ID (<span className="font-mono font-semibold text-navy">LL-2048</span>) flows across
-                  patient, dispatcher, driver, and hospital views using local simulated state.
+                  This section is a public simulated product demonstration. The shared request ID
+                  (<span className="font-mono font-semibold text-navy">LL-2048</span>) is synthetic demo data
+                  only. It does not represent your emergency and is not connected to Live Mode. Demo
+                  actions here update local simulated state only and never create real backend emergency
+                  records.
                 </p>
               </div>
-              <Link
-                href="/login"
-                className="text-sm font-semibold text-navy hover:text-action inline-flex items-center gap-1 shrink-0"
-              >
-                Sign in / Switch account
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </Link>
+              <LandingAuthLink />
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -439,17 +427,17 @@ export default function HomePage() {
             </div>
             <div className="flex flex-col sm:flex-row gap-3 shrink-0">
               <Link
-                href="/patient?tab=book"
-                className="inline-flex items-center justify-center gap-2 min-h-[48px] px-6 rounded-control bg-action hover:bg-action-hover text-white text-sm font-semibold"
+                href="/register"
+                className="inline-flex items-center justify-center min-h-[48px] px-6 rounded-control bg-action hover:bg-action-hover text-white text-sm font-semibold"
               >
-                Request ambulance
+                Create patient account
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
               <Link
-                href="/register"
+                href="/patient?tab=track"
                 className="inline-flex items-center justify-center min-h-[48px] px-6 rounded-control bg-white text-navy hover:bg-surface-app text-sm font-semibold"
               >
-                Create patient account
+                Track existing request
               </Link>
             </div>
           </div>

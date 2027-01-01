@@ -55,7 +55,7 @@ import { PriorityBadge, stageToBadge, StatusBadge } from "@/components/ui/Badge"
 
 import { AlertBanner } from "@/components/ui/AlertBanner"
 
-import { SimulatedMap } from "@/components/ui/SimulatedMap"
+import PuneRequestMapDynamic from "@/components/ui/PuneRequestMapDynamic"
 
 import { JourneyTimeline } from "@/components/ui/JourneyTimeline"
 
@@ -119,7 +119,7 @@ export function DispatcherConsole() {
 
   const [priorityFilter, setPriorityFilter] = useState<"all" | DemoPriority>("all")
 
-  const [selectedRequestId, setSelectedRequestId] = useState<string>("LL-2048")
+  const [selectedRequestId, setSelectedRequestId] = useState<string>("")
 
   const [pendingAssign, setPendingAssign] = useState<{
 
@@ -129,7 +129,7 @@ export function DispatcherConsole() {
 
   } | null>(null)
 
-  const [selectedHospitalId, setSelectedHospitalId] = useState<string>("hosp-cedar")
+  const [selectedHospitalId, setSelectedHospitalId] = useState<string>("")
 
 
 
@@ -255,7 +255,7 @@ export function DispatcherConsole() {
 
     setSelectedRequestId(req.id)
 
-    setSelectedHospitalId(req.receivingHospitalId ?? "hosp-cedar")
+    setSelectedHospitalId(req.receivingHospitalId ?? "")
 
     setView("review")
 
@@ -626,29 +626,22 @@ export function DispatcherConsole() {
 
             <section className="xl:col-span-5 space-y-4">
 
-              <SimulatedMap
-
-                ambulances={ambulances}
-
-                requests={requests}
-
-                hospitals={hospitals}
-
-                focusRequestId={selectedRequest?.id}
-
-                highlightedAmbulanceId={selectedRequest?.assignedAmbulanceId ?? eligibleUnits[0]?.id}
-
-                showLayerToggles
-
-                paused={trackingPaused}
-
-                lastUpdated={lastSyncedAt}
-
-                heightClass="h-[340px] sm:h-[420px]"
-
-                onSelectRequest={(r) => setSelectedRequestId(r.id)}
-
-              />
+              {selectedRequest ? (
+                <div className="h-[340px] sm:h-[420px] min-h-[340px] rounded-control overflow-hidden">
+                  <PuneRequestMapDynamic
+                    mode="tracking"
+                    pickupLocation={null}
+                    ambulanceLocation={null}
+                    hospitalLocation={null}
+                    routePoints={[]}
+                    height={420}
+                  />
+                </div>
+              ) : (
+                <div className="h-[340px] sm:h-[420px] min-h-[340px] flex items-center justify-center bg-[#E9F0F4] rounded-card">
+                  <p className="text-sm text-ink-muted">Select a request to view tracking.</p>
+                </div>
+              )}
 
 
 
@@ -1070,7 +1063,7 @@ export function DispatcherConsole() {
 
                     <dd className="font-semibold text-navy mt-0.5">
 
-                      {hospitals.find((h) => h.id === selectedHospitalId)?.shortName ?? "Cedar Point"}
+                      {hospitals.find((h) => h.id === selectedHospitalId)?.shortName ?? "—"}
 
                     </dd>
 
@@ -1318,7 +1311,7 @@ export function DispatcherConsole() {
 
                           { label: "Crew readiness", val: `${eligibleUnits[0].crewCount}-person crew available now` },
 
-                          { label: "Receiving facility", val: "Cedar Point ED accepting patients" },
+                          { label: "Receiving facility", val: "No facility selected" },
 
                         ].map((item) => (
 
@@ -1356,25 +1349,16 @@ export function DispatcherConsole() {
 
                 <div className="space-y-4">
 
-                  <SimulatedMap
-
-                    ambulances={ambulances}
-
-                    requests={[selectedRequest]}
-
-                    hospitals={hospitals}
-
-                    focusRequestId={selectedRequest.id}
-
-                    highlightedAmbulanceId={selectedRequest.assignedAmbulanceId}
-
-                    paused={trackingPaused}
-
-                    lastUpdated={lastSyncedAt}
-
-                    heightClass="h-[380px]"
-
-                  />
+                  <div className="h-[380px] min-h-[340px] rounded-control overflow-hidden">
+                    <PuneRequestMapDynamic
+                      mode="tracking"
+                      pickupLocation={null}
+                      ambulanceLocation={null}
+                      hospitalLocation={null}
+                      routePoints={[]}
+                      height={380}
+                    />
+                  </div>
 
                   <div className="bg-white rounded-card border border-border p-4 shadow-card flex flex-wrap items-center justify-between gap-3">
 
@@ -1564,27 +1548,22 @@ export function DispatcherConsole() {
 
         <div className="space-y-4">
 
-          <SimulatedMap
-
-            ambulances={ambulances}
-
-            requests={requests}
-
-            hospitals={hospitals}
-
-            focusRequestId={selectedRequest?.id}
-
-            showLayerToggles
-
-            paused={trackingPaused}
-
-            lastUpdated={lastSyncedAt}
-
-            heightClass="h-[520px] lg:h-[620px]"
-
-            onSelectRequest={(r) => openReview(r)}
-
-          />
+          {selectedRequest ? (
+            <div className="h-[520px] lg:h-[620px] min-h-[340px] rounded-control overflow-hidden">
+              <PuneRequestMapDynamic
+                mode="tracking"
+                pickupLocation={null}
+                ambulanceLocation={null}
+                hospitalLocation={null}
+                routePoints={[]}
+                height={620}
+              />
+            </div>
+          ) : (
+            <div className="h-[520px] lg:h-[620px] min-h-[340px] flex items-center justify-center bg-[#E9F0F4] rounded-card">
+              <p className="text-sm text-ink-muted">Select a request to view tracking.</p>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
 

@@ -71,3 +71,26 @@ export async function fetchAmbulanceLocation(
     `/api/v1/driver/location/${ambulanceId}`
   )
 }
+
+export async function publishDriverLocation(payload: {
+  lng: number
+  lat: number
+  timestamp?: number
+}): Promise<{
+  ambulance_id: string
+  location_lng: number
+  location_lat: number
+  location_updated_at: string
+  simulated: boolean
+  is_real_gps: boolean
+  message: string
+}> {
+  return apiFetch(`/api/v1/driver/location`, {
+    method: "POST",
+    body: JSON.stringify({
+      lng: payload.lng,
+      lat: payload.lat,
+      timestamp: payload.timestamp,
+    }),
+  })
+}

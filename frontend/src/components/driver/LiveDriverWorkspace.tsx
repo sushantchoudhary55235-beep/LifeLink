@@ -7,8 +7,10 @@ import {
   updateJourneyStatus,
   declineAssignment,
   fetchAmbulanceLocation,
+  publishDriverLocation,
   type DriverAssignment,
 } from "@/lib/driver-api"
+import { requestRealGpsPermission, watchRealGps, clearRealGpsWatch } from "@/lib/real-gps"
 import { getAccessToken } from "@/lib/auth"
 import { createTopicSocket, type WsConnectionState, type WsAmbulanceUpdate } from "@/lib/ws-client"
 import { Button } from "@/components/ui/Button"
@@ -40,9 +42,13 @@ export function LiveDriverWorkspace() {
     isSimulating: boolean
   } | null>(null)
   const [wsState, setWsState] = useState<WsConnectionState>("connecting")
+  const [realGpsActive, setRealGpsActive] = useState(false)
+  const [realGpsError, setRealGpsError] = useState<string | null>(null)
+  const [realGpsStatus, setRealGpsStatus] = useState<string | null>(null)
 
   const socketRef = useRef<{ close: () => void; pause: () => void; resume: () => void } | null>(null)
   const pollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const realGpsWatchRef = useRef<number | null>(null)
 
   const loadAssignments = useCallback(async () => {
     setLoading(true)
@@ -174,6 +180,68 @@ export function LiveDriverWorkspace() {
   }, [loadAssignments])
 
   const assignment = assignments.length > 0 ? assignments[0] : null
+
+  const stopRealGps = useCallback(() => {
+    clearRealGpsWatch(realGpsWatchRef.current)
+    realGpsWatchRef.current = null
+    setRealGpsActive(false)
+    setRealGpsStatus("GPS tracking stopped.")
+  }, [])
+
+  const startRealGps = useCallback(async () => {
+    setRealGpsError(null)
+    setRealGpsStatus(null)
+    if (!ambulanceId) {
+      setRealGpsError("No ambulance assigned.")
+      return
+    }
+    const granted = await requestRealGpsPermission()
+    if (!granted) {
+      setRealGpsError("Location permission denied or unavailable.")
+      return
+    }
+    const watchId = watchRealGps(
+      async (pos) => {
+        try {
+          await publishDriverLocation({ lng: pos.lng, lat: pos.lat, timestamp: pos.timestamp })
+          setLocation({
+            lng: pos.lng,
+            lat: pos.lat,
+            updatedAt: new Date(pos.timestamp).toISOString(),
+            isSimulating: false,
+          })
+          setRealGpsStatus("REAL GPS — publishing live location")
+        } catch (e) {
+          setRealGpsError(e instanceof Error ? e.message : "Failed to publish location")
+        }
+      },
+      (err) => {
+        setRealGpsError(
+          err.code === 1
+            ? "Location permission denied."
+            : err.code === 2
+              ? "GPS position unavailable."
+              : "GPS request timed out."
+        )
+        stopRealGps()
+      }
+    )
+    if (watchId === null) {
+      setRealGpsError("Geolocation is not supported by this browser.")
+      return
+    }
+    realGpsWatchRef.current = watchId
+    setRealGpsActive(true)
+    setRealGpsStatus("REAL GPS — tracking started")
+  }, [ambulanceId, stopRealGps])
+
+  // Stop real GPS on unmount.
+  useEffect(() => {
+    return () => {
+      clearRealGpsWatch(realGpsWatchRef.current)
+      realGpsWatchRef.current = null
+    }
+  }, [])
 
   return (
     <div className="space-y-4">
@@ -332,7 +400,33 @@ export function LiveDriverWorkspace() {
 
           {/* Location panel */}
           <div className="bg-white rounded-card border border-border p-5 shadow-card space-y-3">
-            <h3 className="text-sm font-bold text-navy">Simulated GPS Position</h3>
+            <h3 className="text-sm font-bold text-navy">GPS Position</h3>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="teal"
+                size="sm"
+                disabled={realGpsActive || !ambulanceId}
+                onClick={startRealGps}
+              >
+                Start GPS Tracking
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={!realGpsActive}
+                onClick={stopRealGps}
+              >
+                Stop GPS Tracking
+              </Button>
+            </div>
+            {realGpsError && (
+              <AlertBanner tone="warning" title="GPS error" description={realGpsError} />
+            )}
+            {realGpsStatus && (
+              <div className="text-[11px] text-teal-700 bg-teal-50 border border-teal-200 rounded px-2 py-1">
+                {realGpsStatus}
+              </div>
+            )}
             <div className="text-xs text-ink-secondary space-y-1">
               <p>
                 <span className="font-semibold text-navy">Longitude:</span>{" "}

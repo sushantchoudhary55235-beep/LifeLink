@@ -18,12 +18,13 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.errors import NotFoundError
 from app.core.security import verify_token
 from app.models import Ambulance, CrewMember, Dispatch, EmergencyRequest, User
 from app.models.crew import AmbulanceCrewAssignment
-from app.models.enums import AmbulanceStatus, RequestStatus, UserRole
+from app.models.enums import AmbulanceStatus, DispatchStatus, RequestStatus, UserRole
 from app.schemas.dispatch import DispatchResponse
 from app.services.gps_simulator import gps_simulator
 
@@ -168,7 +169,9 @@ async def get_driver_assignments(
     stmt = select(Dispatch).where(
         Dispatch.cancelled_at.is_(None),
         Dispatch.status.in_([
-            "ASSIGNED", "ENROUTE_SCENE", "ON_SCENE", "TRANSPORTING", "AT_HOSPITAL",
+            DispatchStatus.ASSIGNED, DispatchStatus.ENROUTE_SCENE,
+            DispatchStatus.ON_SCENE, DispatchStatus.TRANSPORTING,
+            DispatchStatus.AT_HOSPITAL,
         ]),
     )
     if driver_amb_id is not None:
@@ -258,18 +261,21 @@ async def accept_assignment(
     request.accepted_at = now
     request.last_status_change_at = now
     ambulance.status = AmbulanceStatus.ENROUTE_SCENE
-    dispatch.status = "ENROUTE_SCENE"  # type: ignore
+    dispatch.status = DispatchStatus.ENROUTE_SCENE
     dispatch.enroute_scene_at = now
 
     await session.commit()
 
-    # Start GPS simulation
+    # Start GPS simulation only in demo mode. When real GPS is enabled, the
+    # driver device publishes coordinates instead.
     from app.api.v1.websocket import manager as ws_manager
-    started = await gps_simulator.start_simulation(
-        ambulance_id=ambulance.id,
-        request_id=request_id,
-        ws_manager=ws_manager,
-    )
+    started = False
+    if not getattr(settings, "REAL_GPS_ENABLED", False):
+        started = await gps_simulator.start_simulation(
+            ambulance_id=ambulance.id,
+            request_id=request_id,
+            ws_manager=ws_manager,
+        )
 
     logger.info(
         "Assignment accepted: request=%s ambulance=%s simulation_started=%s",
@@ -351,7 +357,7 @@ async def update_journey_status(
     now = datetime.now(UTC)
     request.status = new_status
     request.last_status_change_at = now
-    dispatch.status = new_status.value.upper()  # type: ignore
+    dispatch.status = DispatchStatus(new_status.value.upper())
 
     # Set corresponding timestamp based on status
     if new_status == RequestStatus.ON_SCENE:
@@ -471,7 +477,7 @@ async def decline_assignment(
     request.last_status_change_at = datetime.now(UTC)
     ambulance.status = AmbulanceStatus.AVAILABLE
     dispatch.cancelled_at = datetime.now(UTC)
-    dispatch.status = "CANCELLED"  # type: ignore
+    dispatch.status = DispatchStatus.CANCELLED
 
     await session.commit()
 
@@ -490,19 +496,148 @@ async def get_ambulance_location(
 ) -> dict:
     """Polling fallback: get current ambulance location."""
     actor_id, role = _actor
-
-    # Ownership check
+    # Ownership check
     await _verify_driver_owns_ambulance(session, actor_id, role, ambulance_id)
 
     ambulance = await _get_ambulance(session, ambulance_id)
     lng, lat = _location_coords(ambulance.location)
+    source = None
+    if isinstance(ambulance.location, dict):
+        source = ambulance.location.get("source")
+    is_real = source == "real_gps"
     return {
         "ambulance_id": str(ambulance_id),
         "location_lng": lng,
         "location_lat": lat,
         "location_updated_at": ambulance.location_updated_at.isoformat() if ambulance.location_updated_at else None,
-        "simulated": True,
+        "simulated": not is_real,
+        "is_real_gps": is_real,
+        "gps_source": source or "simulated",
         "is_simulating": gps_simulator.is_running(ambulance_id),
+    }
+
+
+@router.post("/driver/location", tags=["driver"])
+async def publish_real_gps_location(
+    body: dict,
+    session: AsyncSession = Depends(get_db),
+    _actor: tuple[UUID, str] = Depends(_authenticated_driver),
+) -> dict:
+    """Authenticated driver publishes real browser/device geolocation.
+
+    Validates that the driver owns the ambulance and that coordinates are valid.
+    Broadcasts the coordinates to all authorized WebSocket subscribers.
+    """
+    actor_id, role = _actor
+
+    # Accept the request only if REAL_GPS_ENABLED is True in settings;
+    # otherwise return 403 to keep demo mode unaffected.
+    if not getattr(settings, "REAL_GPS_ENABLED", False):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Real GPS mode is not enabled. This endpoint is only active when REAL_GPS_ENABLED=true.",
+        )
+
+    lng: float | None = body.get("lng")
+    lat: float | None = body.get("lat")
+    client_ts = body.get("timestamp")
+
+    # Validate optional client timestamp; server time is authoritative.
+    if client_ts is not None:
+        try:
+            datetime.fromisoformat(str(client_ts).replace("Z", "+00:00"))
+        except (ValueError, TypeError):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid 'timestamp' value; expected ISO-8601",
+            )
+
+    if lng is None or lat is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Missing 'lng' and/or 'lat' in request body",
+        )
+
+    # Validate coordinate ranges
+    if not (-90 <= lat <= 90) or not (-180 <= lng <= 180):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid coordinates: latitude must be in [-90, 90] and longitude in [-180, 180]",
+        )
+
+    # Ownership check: driver must own the ambulance they are broadcasting for
+    # We infer ambulance_id from the driver's crew assignment
+    stmt = select(CrewMember).where(CrewMember.user_id == actor_id)
+    result = await session.execute(stmt)
+    crew_member = result.scalar_one_or_none()
+
+    driver_amb_id = await _get_driver_ambulance_id(session, actor_id, role)
+    if driver_amb_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Driver is not assigned to any ambulance",
+        )
+
+    ambulance = await _get_ambulance(session, driver_amb_id)
+
+    # Verify the driver owns this ambulance
+    if role in ("ADMIN", "DISPATCHER"):
+        # Admin/dispatcher can broadcast for any ambulance they can manage
+        pass
+    else:
+        # EMT driver must own it
+        await _verify_driver_owns_ambulance(session, actor_id, role, driver_amb_id)
+
+    # Prevent simulated GPS and real GPS from controlling the same ambulance at once.
+    if gps_simulator.is_running(driver_amb_id):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Simulated GPS is active for this ambulance. Stop simulation before sending real GPS.",
+        )
+
+    # Persist the location
+    now = datetime.now(UTC)
+    ambulance.location = {"type": "Point", "coordinates": [lng, lat], "source": "real_gps"}
+    ambulance.location_updated_at = now
+    await session.commit()
+
+    # Broadcast to authorized WebSocket subscribers
+    try:
+        from app.api.v1.websocket import manager as ws_manager
+        await ws_manager.broadcast_to_topic(
+            "ambulances",
+            {
+                "type": "location_update",
+                "ambulance_id": str(driver_amb_id),
+                "location_lng": lng,
+                "location_lat": lat,
+                "lng": lng,
+                "lat": lat,
+                "timestamp": now.isoformat(),
+                "simulated": False,
+                "is_real_gps": True,
+                "gps_source": "real",
+            },
+        )
+    except Exception as exc:
+        logger.warning("Real GPS WebSocket broadcast failed: %s", exc)
+
+    logger.info(
+        "Driver %s published real GPS: ambulance=%s lng=%.6f lat=%.6f",
+        actor_id,
+        driver_amb_id,
+        lng,
+        lat,
+    )
+
+    return {
+        "ambulance_id": str(driver_amb_id),
+        "location_lng": lng,
+        "location_lat": lat,
+        "location_updated_at": now.isoformat(),
+        "simulated": False,
+        "is_real_gps": True,
+        "message": "Real GPS location published" if getattr(settings, "REAL_GPS_ENABLED", False) else "Real GPS not enabled",
     }
 
 

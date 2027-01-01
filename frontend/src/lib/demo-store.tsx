@@ -29,9 +29,9 @@ import {
   type DemoUserRecord,
   type MapPoint,
 } from "@/lib/mock-data"
-import { createTopicSocket, type WsConnectionState } from "@/lib/ws-client"
+import { createTopicSocket, getTokenFromStorage, type WsConnectionState } from "@/lib/ws-client"
 
-const STORAGE_KEY = "lifelink-demo-state-v1"
+const STORAGE_KEY = "lifelink-demo-state-v2"
 
 interface CreateRequestInput {
   address: string
@@ -100,16 +100,16 @@ function nowHHMMSS(): string {
 
 function buildInitialState(): PersistedState {
   return {
-    requests: INITIAL_REQUESTS,
-    ambulances: INITIAL_AMBULANCES,
-    hospitals: INITIAL_HOSPITALS,
-    notifications: INITIAL_NOTIFICATIONS,
-    handovers: INITIAL_HANDOVERS,
-    users: INITIAL_USERS,
-    auditLogs: INITIAL_AUDIT_LOGS,
-    activePatientRequestId: "LL-2048",
-    driverId: "amb-a12",
-    driverAvailable: true,
+    requests: [],
+    ambulances: [],
+    hospitals: [],
+    notifications: [],
+    handovers: [],
+    users: [],
+    auditLogs: [],
+    activePatientRequestId: null,
+    driverId: "",
+    driverAvailable: false,
     trackingPaused: false,
   }
 }
@@ -156,14 +156,23 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   }, [state, hydrated])
 
   // Attempt live backend WebSocket subscription (fails gracefully to synthetic demo updates)
+  // Only open a protected connection when a JWT is present in storage; otherwise
+  // stay offline and rely on synthetic demo updates. This avoids sending
+  // unauthenticated requests on every page load.
   useEffect(() => {
     if (!hydrated || state.trackingPaused) {
       if (state.trackingPaused) setWsState("paused")
       return
     }
+    const token = getTokenFromStorage()
+    if (!token) {
+      setWsState("offline")
+      return
+    }
 
     const socket = createTopicSocket({
       topic: "ambulances",
+      token,
       maxRetries: 1,
       onStateChange: (next) => setWsState(next),
       onMessage: (payload) => {
@@ -277,7 +286,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     const time = nowHHMM()
     const newReq: DemoEmergencyRequest = {
       id,
-      patientName: input.patientName?.trim() || "Alex Morgan",
+      patientName: input.patientName?.trim() || "Patient",
       contactPhone: input.contactPhone,
       category: input.category,
       priority: input.isUnresponsive ? "critical" : input.priority,
@@ -380,7 +389,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           },
           ...prev.notifications,
         ],
-        auditLogs: appendAudit(prev.auditLogs, "Alex Morgan", "Patient", "Cancelled request", requestId, "Warning"),
+        auditLogs: appendAudit(prev.auditLogs, "Patient", "Patient", "Cancelled request", requestId, "Warning"),
       }
     })
   }, [])
@@ -452,7 +461,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           ],
           auditLogs: appendAudit(
             prev.auditLogs,
-            "Maya Kapoor",
+            "Dispatcher",
             "Dispatcher",
             "Assigned ambulance",
             `${amb.callSign} → ${requestId}`
@@ -644,7 +653,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
               : prev.notifications,
           auditLogs: appendAudit(
             prev.auditLogs,
-            actor === "hospital" ? "Dr. Sarah Kim" : actor === "dispatcher" ? "Maya Kapoor" : "Jordan Lee",
+            actor === "hospital" ? "Hospital Staff" : actor === "dispatcher" ? "Dispatcher" : "Driver",
             actor === "hospital" ? "Hospital Staff" : actor === "dispatcher" ? "Dispatcher" : "Driver / EMT",
             labelMap[nextStage],
             requestId
@@ -691,7 +700,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         },
         ...prev.notifications,
       ],
-      auditLogs: appendAudit(prev.auditLogs, "Dr. Sarah Kim", "Hospital Staff", "Acknowledged patient", requestId),
+      auditLogs: appendAudit(prev.auditLogs, "Hospital Staff", "Hospital Staff", "Acknowledged patient", requestId),
     }))
   }, [])
 
@@ -708,7 +717,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         hospitalId: hosp?.id ?? "hosp-cedar",
         hospitalName: hosp?.name ?? "Cedar Point Medical Center",
         ambulanceCallSign: amb?.callSign ?? "A-12",
-        driverName: amb?.driverName ?? "Jordan Lee",
+        driverName: amb?.driverName ?? "Driver",
         category: req.category,
         priority: req.priority,
         arrivedAt: req.updatedAt,
@@ -755,7 +764,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           },
           ...prev.notifications,
         ],
-        auditLogs: appendAudit(prev.auditLogs, "Dr. Sarah Kim", "Hospital Staff", "Completed handover", requestId),
+        auditLogs: appendAudit(prev.auditLogs, "Hospital Staff", "Hospital Staff", "Completed handover", requestId),
       }
     })
   }, [])
@@ -790,7 +799,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           ),
           auditLogs: appendAudit(
             prev.auditLogs,
-            "Dr. Sarah Kim",
+            "Hospital Staff",
             "Hospital Staff",
             "Updated hospital readiness",
             target?.shortName ?? hospitalId

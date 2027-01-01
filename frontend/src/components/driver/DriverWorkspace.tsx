@@ -20,7 +20,7 @@ import { AppShell, type ShellNavItem } from "@/components/ui/AppShell"
 import { Button } from "@/components/ui/Button"
 import { PriorityBadge, stageToBadge, StatusBadge } from "@/components/ui/Badge"
 import { AlertBanner } from "@/components/ui/AlertBanner"
-import { SimulatedMap } from "@/components/ui/SimulatedMap"
+import PuneRequestMapDynamic from "@/components/ui/PuneRequestMapDynamic"
 import { JourneyTimeline } from "@/components/ui/JourneyTimeline"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { useToast } from "@/components/ui/Toast"
@@ -82,6 +82,10 @@ export function DriverWorkspace() {
     }
   })()
 
+  const assignedAmbulance = activeAssignment?.assignedAmbulanceId
+    ? ambulances.find((a) => a.id === activeAssignment.assignedAmbulanceId)
+    : driverUnit
+
   return (
     <AppShell
       portalLabel={
@@ -91,8 +95,8 @@ export function DriverWorkspace() {
             ? "Journey history"
             : "Driver workspace"
       }
-      portalSubtitle={`Unit ${driverUnit?.callSign ?? "A-12"} · ${driverUnit?.shortType ?? "ALS"}`}
-      userLabel={driverUnit?.driverName ?? "Jordan Lee"}
+      portalSubtitle={`Unit ${assignedAmbulance?.callSign ?? driverUnit?.callSign ?? ""} · ${assignedAmbulance?.shortType ?? driverUnit?.shortType ?? ""}`}
+      userLabel={assignedAmbulance?.driverName ?? driverUnit?.driverName ?? "Jordan Lee"}
       userRole="Ambulance driver"
       navItems={navItems}
       activeId={tab}
@@ -108,7 +112,7 @@ export function DriverWorkspace() {
               driverAvailable ? "warning" : "success"
             )
           }}
-          className={`inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-full text-xs font-semibold border transition-colors ${
+          className={`inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-full text-xs font-semibold border transition-colors active:scale-[0.97] transition-transform ${
             driverAvailable
               ? "bg-teal-50 border-teal-200 text-teal-700"
               : "bg-slate-100 border-slate-300 text-slate-700"
@@ -240,7 +244,7 @@ export function DriverWorkspace() {
                         Destination hospital
                       </p>
                       <p className="font-semibold text-navy mt-0.5">
-                        {receivingHospital?.name ?? "Cedar Point Medical Center"}
+                        {receivingHospital?.name ?? "—"}
                       </p>
                       <p className="text-xs text-ink-secondary">
                         {receivingHospital?.department ?? "Emergency department"}
@@ -322,16 +326,23 @@ export function DriverWorkspace() {
           <div className="text-[11px] text-ink-muted bg-surface-app border border-border rounded px-3 py-2">
             Demo data only — not connected to backend live assignments.
           </div>
-          <SimulatedMap
-            ambulances={ambulances}
-            requests={activeAssignment ? [activeAssignment] : []}
-            hospitals={hospitals}
-            focusRequestId={activeAssignment?.id}
-            highlightedAmbulanceId={driverUnit?.id}
-            paused={trackingPaused}
-            lastUpdated={lastSyncedAt}
-            heightClass="h-[460px] lg:h-[540px]"
-          />
+          {activeAssignment && (
+            <div className="h-[460px] lg:h-[540px] min-h-[340px] rounded-control overflow-hidden">
+              <PuneRequestMapDynamic
+                mode="tracking"
+                pickupLocation={null}
+                ambulanceLocation={null}
+                hospitalLocation={null}
+                routePoints={[]}
+                height={460}
+              />
+            </div>
+          )}
+          {!activeAssignment && (
+            <div className="h-[460px] lg:h-[540px] min-h-[340px] flex items-center justify-center bg-[#E9F0F4] rounded-card">
+              <p className="text-sm text-ink-muted">No active assignment.</p>
+            </div>
+          )}
           <div className="bg-white rounded-card border border-border p-4 shadow-card flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-xs text-ink-secondary">
               <ShieldAlert className="h-4 w-4 text-warning" aria-hidden="true" />
@@ -358,7 +369,7 @@ export function DriverWorkspace() {
           <div className="bg-white rounded-card border border-border shadow-card overflow-hidden">
           <div className="p-4 border-b border-border">
             <h2 className="text-base font-bold text-navy">Completed journeys</h2>
-            <p className="text-xs text-ink-secondary">Recent handovers recorded in Juniper District.</p>
+            <p className="text-xs text-ink-secondary">Recent handovers recorded.</p>
           </div>
           <div className="divide-y divide-border">
             {handovers.map((h) => (

@@ -2,12 +2,15 @@
 
 import type { ReactNode } from "react"
 import { DemoProvider } from "@/lib/demo-store"
+import { AuthProvider } from "@/lib/auth-context"
 import { ToastProvider } from "@/components/ui/Toast"
 
 export function Providers({ children }: { children: ReactNode }) {
   return (
-    <DemoProvider>
-      <ToastProvider>{children}</ToastProvider>
-    </DemoProvider>
+    <AuthProvider>
+      <DemoProvider>
+        <ToastProvider>{children}</ToastProvider>
+      </DemoProvider>
+    </AuthProvider>
   )
 }

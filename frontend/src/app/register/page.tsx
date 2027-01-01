@@ -23,7 +23,7 @@ export default function RegisterPage() {
           <div className="text-center">
             <h1 className="text-[28px] font-bold text-navy">Create your account</h1>
             <p className="text-sm text-ink-secondary mt-1.5">
-              Save pickup locations, emergency contacts, and track requests easily.
+              Register as a patient, dispatcher, driver, or hospital staff member.
             </p>
           </div>
           <div className="bg-white rounded-panel border border-border shadow-card p-6">

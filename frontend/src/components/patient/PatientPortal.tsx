@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import {
@@ -21,12 +21,15 @@ import {
   User,
 } from "lucide-react"
 import { useDemo } from "@/lib/demo-store"
+import { useAuth } from "@/lib/auth-context"
+import { normalizeRole } from "@/lib/auth"
 import { apiFetch, ROUTES } from "@/lib/api"
+import { fetchPatientRequests, type TrackingRequest } from "@/lib/tracking-api"
 import { AppShell, type ShellNavItem } from "@/components/ui/AppShell"
 import { Button } from "@/components/ui/Button"
 import { PriorityBadge, stageToBadge, StatusBadge } from "@/components/ui/Badge"
 import { AlertBanner } from "@/components/ui/AlertBanner"
-import { SimulatedMap } from "@/components/ui/SimulatedMap"
+import PuneRequestMapDynamic from "@/components/ui/PuneRequestMapDynamic"
 import { JourneyTimeline } from "@/components/ui/JourneyTimeline"
 import { Modal } from "@/components/ui/Modal"
 import { EmptyState } from "@/components/ui/EmptyState"
@@ -34,10 +37,13 @@ import { useToast } from "@/components/ui/Toast"
 import { BookingFlow } from "./BookingFlow"
 import { LivePatientTracking } from "./LivePatientTracking"
 
-type PatientTab = "home" | "requests" | "track" | "liveTrack" | "profile" | "book" | "notifications"
+type PatientTab = "home" | "requests" | "tracking" | "profile" | "book" | "notifications"
+
+type PatientMode = "live" | "demo"
 
 export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
   const searchParams = useSearchParams()
+  const { user } = useAuth()
   const {
     requests,
     ambulances,
@@ -52,46 +58,93 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
   } = useDemo()
   const { showToast } = useToast()
 
-  const [liveRequests, setLiveRequests] = useState<
-    Array<{ id: string; priority: string; status: string; address_text?: string; created_at: string }>
-  >([])
-  const [liveRequestsError, setLiveRequestsError] = useState<string | null>(null)
-  const [liveRequestsLoading, setLiveRequestsLoading] = useState(true)
+  // Mode handling: explicit, persisted, auth-driven. Never silently fall back to demo.
+  const initialMode: PatientMode =
+    searchParams.get("mode") === "demo"
+      ? "demo"
+      : searchParams.get("mode") === "live"
+        ? "live"
+        : typeof window !== "undefined" &&
+            window.localStorage.getItem("lifelink-patient-mode") === "demo"
+          ? "demo"
+          : "live"
+  const [mode, setMode] = useState<PatientMode>(initialMode)
+
   useEffect(() => {
+    try {
+      window.localStorage.setItem("lifelink-patient-mode", mode)
+    } catch {
+      // ignore storage errors
+    }
+  }, [mode])
+
+  const [liveRequests, setLiveRequests] = useState<TrackingRequest[]>([])
+  const [liveRequestsError, setLiveRequestsError] = useState<string | null>(null)
+  const [liveRequestsLoading, setLiveRequestsLoading] = useState(false)
+  const [liveRequestsLoaded, setLiveRequestsLoaded] = useState(false)
+
+  const loadLiveRequests = useCallback(async () => {
+    if (mode !== "live") return
     setLiveRequestsLoading(true)
     setLiveRequestsError(null)
-    apiFetch<Array<{ id: string; priority: string; status: string; address_text?: string; created_at: string }>>(
-      ROUTES.EMERGENCY_REQUESTS
-    )
-      .then((data) => setLiveRequests(data))
-      .catch((err) => {
-        setLiveRequests([])
-        setLiveRequestsError(err instanceof Error ? err.message : "Failed to load backend requests")
-      })
-      .finally(() => setLiveRequestsLoading(false))
-  }, [])
+    try {
+      const data = await fetchPatientRequests()
+      setLiveRequests(data)
+    } catch (err) {
+      setLiveRequests([])
+      setLiveRequestsError(
+        err instanceof Error ? err.message : "Failed to load backend requests"
+      )
+    } finally {
+      setLiveRequestsLoading(false)
+      setLiveRequestsLoaded(true)
+    }
+  }, [mode])
+
+  useEffect(() => {
+    if (mode === "live") {
+      loadLiveRequests()
+    } else {
+      setLiveRequests([])
+      setLiveRequestsError(null)
+      setLiveRequestsLoading(false)
+      setLiveRequestsLoaded(false)
+    }
+  }, [mode, loadLiveRequests])
+
+  useEffect(() => {
+    if (mode !== "live") return
+    const onFocus = () => loadLiveRequests()
+    window.addEventListener("focus", onFocus)
+    return () => window.removeEventListener("focus", onFocus)
+  }, [mode, loadLiveRequests])
 
   const initialTab = (searchParams.get("tab") as PatientTab | null) ?? defaultTab ?? "home"
   const [tab, setTab] = useState<PatientTab>(initialTab)
-  const [selectedRequestId, setSelectedRequestId] = useState<string>(
-    activePatientRequestId ?? "LL-2048"
-  )
+
+  const [selectedRequestId, setSelectedRequestId] = useState<string>(() => {
+    const paramId = searchParams.get("requestId")
+    if (paramId) return paramId
+    if (mode === "demo") return "LL-2048"
+    return ""
+  })
   const [historyFilter, setHistoryFilter] = useState<"all" | "active" | "completed" | "cancelled">("all")
   const [cancelOpen, setCancelOpen] = useState(false)
   const [journeyOpen, setJourneyOpen] = useState(false)
   const [contactOpen, setContactOpen] = useState(false)
 
-  useEffect(() => {
-    if (activePatientRequestId) setSelectedRequestId(activePatientRequestId)
-  }, [activePatientRequestId])
-
-  const activeRequest = useMemo(
-    () =>
-      requests.find((r) => r.id === selectedRequestId) ??
-      requests.find((r) => r.id === activePatientRequestId) ??
-      requests[0],
-    [requests, selectedRequestId, activePatientRequestId]
-  )
+  const activeRequest = useMemo(() => {
+    if (mode === "live") {
+      if (selectedRequestId) {
+        const found = requests.find((r) => r.id === selectedRequestId)
+        if (found) return found
+      }
+      // Fall back to first available request in live mode
+      return requests[0] ?? null
+    }
+    // Demo mode: use LL-2048 fixture or first request
+    return requests.find((r) => r.id === "LL-2048") ?? requests[0] ?? null
+  }, [mode, requests, selectedRequestId])
 
   const assignedAmbulance = ambulances.find((a) => a.id === activeRequest?.assignedAmbulanceId)
   const receivingHospital = hospitals.find((h) => h.id === activeRequest?.receivingHospitalId)
@@ -107,11 +160,10 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
 
   const navItems: ShellNavItem[] = [
     { id: "home", label: "Home", icon: Home },
-    { id: "requests", label: "Requests", icon: ClipboardList },
-    { id: "track", label: "Track", icon: Navigation },
-    { id: "liveTrack", label: "Live Track", icon: Navigation },
+    { id: "requests", label: "My Requests", icon: ClipboardList },
+    { id: "tracking", label: "Live Tracking", icon: Navigation },
     { id: "profile", label: "Profile", icon: User },
-    { id: "book", label: "Book ambulance", icon: Plus },
+    { id: "book", label: "Book Ambulance", icon: Plus },
     { id: "notifications", label: "Notifications", icon: Bell, badge: unreadCount },
   ]
 
@@ -126,11 +178,9 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
       portalLabel={
         tab === "book"
           ? "Request an ambulance"
-          : tab === "track"
+          : tab === "tracking"
             ? "Live tracking"
-            : tab === "liveTrack"
-              ? "Live tracking (M4)"
-              : tab === "requests"
+            : tab === "requests"
               ? "Your requests"
               : tab === "profile"
                 ? "Your profile"
@@ -138,47 +188,124 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
                   ? "Notifications"
                   : "Patient Portal"
       }
-      portalSubtitle="Juniper District · Demo"
-      userLabel="Alex Morgan"
-      userRole="Patient"
+      portalSubtitle={
+        mode === "demo"
+          ? "Demo mode"
+          : mode === "live" && (activeRequest || liveRequests.length > 0)
+            ? `${activeRequest?.id ?? liveRequests[0]?.id}`
+            : "No active request"
+      }
+      userLabel={
+        mode === "live" && user?.first_name
+          ? user.first_name
+          : "Alex Morgan"
+      }
+      userRole={
+        mode === "live" && user?.role
+          ? normalizeRole(user.role) ?? "Patient"
+          : "Patient"
+      }
       navItems={navItems}
       activeId={tab}
       onSelectNav={(id) => setTab(id as PatientTab)}
       sidebarTheme="dark"
       headerExtra={
-        <button
-          type="button"
-          onClick={() => setTab("notifications")}
-          aria-label="Open notifications"
-          className="relative h-10 w-10 rounded-control border border-border bg-white inline-flex items-center justify-center text-navy hover:bg-surface-app"
-        >
-          <Bell className="h-4 w-4" aria-hidden="true" />
-          {unreadCount > 0 && (
-            <span className="absolute -top-1 -right-1 h-4 min-w-[16px] px-1 rounded-full bg-action text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
-              {unreadCount}
-            </span>
-          )}
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setMode(mode === "live" ? "demo" : "live")}
+            aria-label="Toggle mode"
+            className={`min-h-[38px] px-3 rounded-control border text-xs font-semibold transition-colors transition-transform active:scale-[0.97] active:duration-150 ${
+              mode === "live"
+                ? "bg-teal-50 border-teal-200 text-teal-700 hover:bg-teal-100"
+                : "bg-surface-app border-border text-ink-secondary hover:bg-navy-50 hover:text-navy"
+            }`}
+          >
+            {mode === "live" ? "Live" : "Demo"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("notifications")}
+            aria-label="Open notifications"
+            className="relative h-10 w-10 rounded-control border border-border bg-white inline-flex items-center justify-center text-navy hover:bg-surface-app"
+          >
+            <Bell className="h-4 w-4" aria-hidden="true" />
+            {unreadCount > 0 && (
+              <span className="absolute -top-1 -right-1 h-4 min-w-[16px] px-1 rounded-full bg-action text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                {unreadCount}
+              </span>
+            )}
+          </button>
+        </div>
       }
     >
       {/* HOME VIEW */}
       {tab === "home" && (
         <div className="max-w-5xl mx-auto space-y-6">
+          {/* Welcome section */}
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                {mode === "live" && user?.first_name ? `Welcome, ${user.first_name}` : "Welcome, Alex"}
+              </p>
+              <h2 className="text-[26px] sm:text-[28px] font-bold text-navy mt-0.5">
+                Patient Dashboard
+              </h2>
+              <p className="text-sm text-ink-secondary mt-1">
+                {mode === "live"
+                  ? "Your emergency requests and tracking."
+                  : "Demo Mode — synthetic data for demonstration."}
+              </p>
+            </div>
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${
+                mode === "live"
+                  ? "bg-teal-50 border-teal-200 text-teal-700"
+                  : "bg-surface-app border-border text-ink-secondary"
+              }`}
+            >
+              {mode === "live" ? "Live Mode" : "Demo Mode"}
+            </span>
+          </div>
+
+          {/* Quick actions */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <button
+              type="button"
+              onClick={() => setTab("book")}
+              className="bg-white rounded-card border border-border p-4 shadow-card text-left hover:border-navy/40 transition-colors"
+            >
+              <p className="text-sm font-bold text-navy">Book Ambulance</p>
+              <p className="text-xs text-ink-secondary mt-0.5">Request emergency transport</p>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("requests")}
+              className="bg-white rounded-card border border-border p-4 shadow-card text-left hover:border-navy/40 transition-colors"
+            >
+              <p className="text-sm font-bold text-navy">My Requests</p>
+              <p className="text-xs text-ink-secondary mt-0.5">View request history</p>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("tracking")}
+              className="bg-white rounded-card border border-border p-4 shadow-card text-left hover:border-navy/40 transition-colors"
+            >
+              <p className="text-sm font-bold text-navy">Live Tracking</p>
+              <p className="text-xs text-ink-secondary mt-0.5">Track active request</p>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("profile")}
+              className="bg-white rounded-card border border-border p-4 shadow-card text-left hover:border-navy/40 transition-colors"
+            >
+              <p className="text-sm font-bold text-navy">Profile</p>
+              <p className="text-xs text-ink-secondary mt-0.5">Account details</p>
+            </button>
+          </div>
+
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             <div className="lg:col-span-7 space-y-5">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                  Hello, Alex
-                </p>
-                <h2 className="text-[26px] sm:text-[28px] font-bold text-navy mt-0.5">
-                  Request emergency transport
-                </h2>
-                <p className="text-sm text-ink-secondary mt-1">
-                  Submit a request or check the status of an ongoing ambulance journey.
-                </p>
-              </div>
-
-              {/* Primary Dark Emergency CTA Card matching Figma */}
               <div className="rounded-panel bg-navy text-white p-6 shadow-elevated">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
                   Emergency Transport
@@ -200,7 +327,7 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
                   <Button
                     variant="secondary"
                     size="lg"
-                    onClick={() => setTab("track")}
+                    onClick={() => setTab("tracking")}
                     className="bg-white/10 text-white border-white/20 hover:bg-white/20"
                   >
                     Track existing request
@@ -240,13 +367,30 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
                         {activeRequest.address}
                       </p>
                     </div>
+                    {/* Emergency overview: ambulance and ETA only when available */}
+                    {assignedAmbulance && (
+                      <div className="pt-2 border-t border-border">
+                        <p className="text-xs text-ink-muted">Assigned ambulance</p>
+                        <p className="text-sm font-semibold text-navy">
+                          {assignedAmbulance.callSign} · {assignedAmbulance.type}
+                        </p>
+                      </div>
+                    )}
+                    {activeRequest.etaPickupMin != null && (
+                      <div>
+                        <p className="text-xs text-ink-muted">Estimated pickup</p>
+                        <p className="text-sm font-semibold text-navy tabular-nums">
+                          {activeRequest.etaPickupMin} min
+                        </p>
+                      </div>
+                    )}
                     <div className="pt-2 border-t border-border flex items-center justify-between gap-2">
                       <span className="text-xs text-ink-muted tabular-nums">
-                        Updated {activeRequest.updatedAt}
+                        Updated {activeRequest.updatedAt} <span className="tabular-nums">· just now</span>
                       </span>
                       <button
                         type="button"
-                        onClick={() => setTab("track")}
+                        onClick={() => setTab("tracking")}
                         className="text-xs font-semibold text-navy hover:text-action inline-flex items-center gap-1"
                       >
                         {isTrackingLive ? "Track ambulance" : "View status"}
@@ -255,34 +399,28 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
                     </div>
                   </div>
                 ) : (
-                  <p className="text-sm text-ink-secondary">No active request in progress.</p>
+                  <div className="space-y-3">
+                    <p className="text-sm text-ink-secondary">
+                      No active request in progress. You have no emergency requests yet.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button variant="primary" size="sm" onClick={() => setTab("book")}>
+                        Book ambulance
+                      </Button>
+                      <Button variant="secondary" size="sm" onClick={() => setTab("requests")}>
+                        My Requests
+                      </Button>
+                    </div>
+                  </div>
                 )}
               </div>
 
+              {/* Recent requests (demo mode) or live backend requests (live mode) */}
               <div className="bg-white rounded-card border border-border p-5 shadow-card">
                 <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-sm font-bold text-navy">Live backend requests</h3>
-                </div>
-                {liveRequests.length === 0 ? (
-                  <p className="text-sm text-ink-secondary">No requests saved in the backend yet.</p>
-                ) : (
-                  <ul className="space-y-2">
-                    {liveRequests.map((r) => (
-                      <li key={r.id} className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-mono font-bold text-navy truncate">{r.id.slice(0, 8)}…</span>
-                        <span className="text-ink-secondary truncate">{r.address_text ?? "—"}</span>
-                        <span className="font-semibold uppercase text-ink-muted">
-                          {r.priority} · {r.status}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-
-              <div className="bg-white rounded-card border border-border p-5 shadow-card">
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-sm font-bold text-navy">Recent requests</h3>
+                  <h3 className="text-sm font-bold text-navy">
+                    {mode === "live" ? "Recent requests" : "Recent requests"}
+                  </h3>
                   <button
                     type="button"
                     onClick={() => setTab("requests")}
@@ -291,27 +429,100 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
                     View all
                   </button>
                 </div>
-                <div className="divide-y divide-border">
-                  {requests.slice(0, 3).map((r) => (
-                    <button
-                      key={r.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedRequestId(r.id)
-                        setTab("track")
-                      }}
-                      className="w-full py-2.5 flex items-center justify-between gap-3 text-left hover:bg-surface-app -mx-2 px-2 rounded-control"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-navy truncate">{r.category}</p>
-                        <p className="text-xs text-ink-secondary truncate">
-                          {r.id} · {r.submittedAt}
-                        </p>
+
+                {mode === "live" ? (
+                  <>
+                    {liveRequestsLoading && (
+                      <>
+                        <p className="text-sm text-ink-muted">Loading your requests…</p>
+                        <div className="h-10 w-full rounded-xl bg-surface-app/30 animate-pulse mb-2"/>
+                      </>
+                    )}
+                    {!liveRequestsLoading && liveRequestsError && (
+                      <AlertBanner
+                        tone="error"
+                        title="Could not load requests"
+                        description={liveRequestsError}
+                        action={
+                          <Button variant="secondary" size="sm" onClick={() => loadLiveRequests()}>
+                            Retry
+                          </Button>
+                        }
+                      />
+                    )}
+                    {!liveRequestsLoading && !liveRequestsError && liveRequests.length === 0 && (
+                      <EmptyState
+                        title="No requests yet"
+                        description="You have no emergency requests. Book an ambulance to get started."
+                      />
+                    )}
+                    {!liveRequestsLoading && !liveRequestsError && liveRequests.length > 0 && (
+                      <div className="divide-y divide-border">
+                        {liveRequests.slice(0, 3).map((r) => (
+                          <button
+                            key={r.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedRequestId(r.id)
+                              setTab("tracking")
+                            }}
+                            className="w-full py-2.5 flex items-center justify-between gap-3 text-left hover:bg-surface-app -mx-2 px-2 rounded-control"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-navy truncate">
+                                {r.address_text ?? "Emergency request"}
+                              </p>
+                              <p className="text-xs text-ink-secondary truncate">
+                                {r.id.slice(0, 8)}… · {r.created_at}
+                              </p>
+                            </div>
+                            <StatusBadge
+                              tone={
+                                r.status === "pending"
+                                  ? "available"
+                                  : r.status === "cancelled"
+                                    ? "offline"
+                                    : "enroute"
+                              }
+                              label={r.status}
+                            />
+                          </button>
+                        ))}
                       </div>
-                      <StatusBadge {...stageToBadge(r.stage)} />
-                    </button>
-                  ))}
-                </div>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    {requests.length === 0 ? (
+                      <EmptyState
+                        title="No requests yet"
+                        description="You have no emergency requests. Book an ambulance to get started."
+                      />
+                    ) : (
+                      <div className="divide-y divide-border">
+                        {requests.slice(0, 3).map((r) => (
+                          <button
+                            key={r.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedRequestId(r.id)
+                              setTab("tracking")
+                            }}
+                            className="w-full py-2.5 flex items-center justify-between gap-3 text-left hover:bg-surface-app -mx-2 px-2 rounded-control"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-navy truncate">{r.category}</p>
+                              <p className="text-xs text-ink-secondary truncate">
+                                {r.id} · {r.submittedAt} · {r.priority}
+                              </p>
+                            </div>
+                            <StatusBadge {...stageToBadge(r.stage)} />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -324,13 +535,20 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
           onCancel={() => setTab("home")}
           onSubmitted={(req) => {
             setSelectedRequestId(req.id)
-            setTab("track")
+            if (mode === "live") loadLiveRequests()
+            setTab("tracking")
           }}
         />
       )}
 
-      {/* TRACKING / STATUS VIEW */}
-      {tab === "track" && activeRequest && (
+      {/* TRACKING VIEW */}
+      {tab === "tracking" && mode === "live" && (
+        <div className="max-w-5xl mx-auto space-y-5">
+          <LivePatientTracking />
+        </div>
+      )}
+
+      {tab === "tracking" && mode === "demo" && activeRequest && (
         <div className="max-w-5xl mx-auto space-y-5">
           {/* Request selector + demo controls */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white rounded-card border border-border p-4 shadow-card">
@@ -400,16 +618,16 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
           {/* Split view: Map + Status Panel */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             <div className="lg:col-span-7 space-y-4">
-              <SimulatedMap
-                ambulances={ambulances}
-                requests={[activeRequest]}
-                hospitals={receivingHospital ? [receivingHospital] : hospitals.slice(0, 2)}
-                focusRequestId={activeRequest.id}
-                highlightedAmbulanceId={activeRequest.assignedAmbulanceId ?? "amb-a12"}
-                paused={trackingPaused}
-                lastUpdated={lastSyncedAt}
-                heightClass="h-[340px] sm:h-[420px] lg:h-[480px]"
-              />
+              <div className="h-[340px] sm:h-[420px] lg:h-[480px] min-h-[340px] rounded-control overflow-hidden">
+                <PuneRequestMapDynamic
+                  mode="tracking"
+                  pickupLocation={activeRequest?.address ? null : null}
+                  ambulanceLocation={null}
+                  hospitalLocation={null}
+                  routePoints={[]}
+                  height={480}
+                />
+              </div>
 
               {/* Bottom-sheet style ETA summary */}
               {isTrackingLive && assignedAmbulance && (
@@ -456,7 +674,7 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
 
             {/* Right Status & Details Column */}
             <div className="lg:col-span-5 space-y-4">
-              {/* Allocation state banner (explicitly avoids implying dispatch before acceptance) */}
+              {/* Allocation state banner */}
               {(activeRequest.stage === "received" || activeRequest.stage === "reviewing") && (
                 <AlertBanner
                   tone="warning"
@@ -569,10 +787,22 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
         </div>
       )}
 
-      {/* LIVE TRACKING VIEW (M4) */}
-      {tab === "liveTrack" && (
-        <div className="max-w-5xl mx-auto space-y-5">
-          <LivePatientTracking />
+      {tab === "tracking" && mode === "live" && !activeRequest && liveRequests.length === 0 && (
+        <div className="max-w-3xl mx-auto space-y-4">
+          <EmptyState
+            title="No active request"
+            description="You have no active emergency request to track."
+            action={
+              <div className="flex flex-wrap gap-2 justify-center">
+                <Button variant="primary" size="sm" onClick={() => setTab("book")}>
+                  Book ambulance
+                </Button>
+                <Button variant="secondary" size="sm" onClick={() => setTab("requests")}>
+                  My Requests
+                </Button>
+              </div>
+            }
+          />
         </div>
       )}
 
@@ -581,9 +811,11 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
         <div className="max-w-4xl mx-auto space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h2 className="text-xl font-bold text-navy">Request history</h2>
+              <h2 className="text-xl font-bold text-navy">My Requests</h2>
               <p className="text-sm text-ink-secondary">
-                Review active, completed, and cancelled ambulance requests.
+                {mode === "live"
+                  ? "Your emergency requests from the backend."
+                  : "Your simulated demo requests."}
               </p>
             </div>
             <Button variant="emergency" size="sm" onClick={() => setTab("book")}>
@@ -592,65 +824,151 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
             </Button>
           </div>
 
-          <div className="flex flex-wrap gap-2" role="tablist" aria-label="Filter requests">
-            {(["all", "active", "completed", "cancelled"] as const).map((f) => (
-              <button
-                key={f}
-                type="button"
-                role="tab"
-                aria-selected={historyFilter === f}
-                onClick={() => setHistoryFilter(f)}
-                className={`min-h-[38px] px-4 rounded-full text-xs font-semibold capitalize border transition-colors ${
-                  historyFilter === f
-                    ? "bg-navy text-white border-navy"
-                    : "bg-white text-ink-secondary border-border hover:text-navy"
-                }`}
-              >
-                {f}
-              </button>
-            ))}
-          </div>
-
-          {filteredRequests.length === 0 ? (
-            <EmptyState
-              title="No requests match this filter"
-              description="Try switching tabs or submit a new simulated emergency request."
-            />
-          ) : (
+          {/* LIVE MODE: backend requests with loading/error/empty states */}
+          {mode === "live" && (
             <div className="space-y-3">
-              {filteredRequests.map((r) => (
-                <div
-                  key={r.id}
-                  className="bg-white rounded-card border border-border p-4 sm:p-5 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-                >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-navy">{r.id}</span>
-                      <PriorityBadge priority={r.priority} />
-                      <StatusBadge {...stageToBadge(r.stage)} />
+              {liveRequestsLoading && (
+                <>
+                  <p className="text-sm text-ink-muted">Loading your requests…</p>
+                  <div className="h-10 w-full rounded-xl bg-surface-app/30 animate-pulse mb-2"/>
+                </>
+              )}
+              {!liveRequestsLoading && liveRequestsError && (
+                <AlertBanner
+                  tone="error"
+                  title="Could not load requests"
+                  description={liveRequestsError}
+                  action={
+                    <Button variant="secondary" size="sm" onClick={() => loadLiveRequests()}>
+                      Retry
+                    </Button>
+                  }
+                />
+              )}
+              {!liveRequestsLoading && !liveRequestsError && liveRequests.length === 0 && (
+                <EmptyState
+                  title="No requests yet"
+                  description="You have no emergency requests. Book an ambulance to get started."
+                  action={
+                    <Button variant="primary" size="sm" onClick={() => setTab("book")}>
+                      Book ambulance
+                    </Button>
+                  }
+                />
+              )}
+              {!liveRequestsLoading && !liveRequestsError && liveRequests.length > 0 && (
+                <div className="space-y-3">
+                  {liveRequests.map((r) => (
+                    <div
+                      key={r.id}
+                      className="bg-white rounded-card border border-border p-4 sm:p-5 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-bold text-navy">
+                            {r.id.slice(0, 8)}…
+                          </span>
+                          <PriorityBadge priority={r.priority} />
+                          <StatusBadge
+                            tone={
+                              r.status === "pending"
+                                ? "available"
+                                : r.status === "cancelled"
+                                  ? "offline"
+                                  : "enroute"
+                            }
+                            label={r.status}
+                          />
+                        </div>
+                        <p className="text-base font-bold text-navy">
+                          {r.address_text ?? "Emergency request"}
+                        </p>
+                        <p className="text-xs text-ink-secondary flex items-center gap-1.5">
+                          <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          {r.created_at}
+                        </p>
+                      </div>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => {
+                          setSelectedRequestId(r.id)
+                          setTab("tracking")
+                        }}
+                      >
+                        Track ambulance
+                      </Button>
                     </div>
-                    <p className="text-base font-bold text-navy">{r.category}</p>
-                    <p className="text-xs text-ink-secondary flex items-center gap-1.5">
-                      <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      {r.address} · <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{" "}
-                      {r.submittedAt}
-                    </p>
-                  </div>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => {
-                      setSelectedRequestId(r.id)
-                      setTab("track")
-                    }}
-                  >
-                    {r.stage === "handover_completed" || r.stage === "cancelled"
-                      ? "View summary"
-                      : "Track ambulance"}
-                  </Button>
+                  ))}
                 </div>
-              ))}
+              )}
             </div>
+          )}
+
+          {/* DEMO MODE: demo requests with filters */}
+          {mode === "demo" && (
+            <>
+              <div className="flex flex-wrap gap-2" role="tablist" aria-label="Filter requests">
+                {(["all", "active", "completed", "cancelled"] as const).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    role="tab"
+                    aria-selected={historyFilter === f}
+                    onClick={() => setHistoryFilter(f)}
+                    className={`min-h-[38px] px-4 rounded-full text-xs font-semibold capitalize border transition-colors ${
+                      historyFilter === f
+                        ? "bg-navy text-white border-navy"
+                        : "bg-white text-ink-secondary border-border hover:text-navy"
+                    }`}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
+
+              {filteredRequests.length === 0 ? (
+                <EmptyState
+                  title="No requests match this filter"
+                  description="Try switching tabs or submit a new simulated emergency request."
+                />
+              ) : (
+                <div className="space-y-3">
+                  {filteredRequests.map((r) => (
+                    <div
+                      key={r.id}
+                      className="bg-white rounded-card border border-border p-4 sm:p-5 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-bold text-navy">{r.id}</span>
+                          <PriorityBadge priority={r.priority} />
+                          <StatusBadge {...stageToBadge(r.stage)} />
+                        </div>
+                        <p className="text-base font-bold text-navy">{r.category}</p>
+                        <p className="text-xs text-ink-secondary flex items-center gap-1.5">
+                          <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          {r.address} · <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{" "}
+                          {r.submittedAt}
+                        </p>
+                      </div>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => {
+                          setSelectedRequestId(r.id)
+                          setTab("tracking")
+                        }}
+                      >
+                        {r.stage === "handover_completed" || r.stage === "cancelled"
+                          ? "View summary"
+                          : "Track ambulance"}
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </div>
       )}
@@ -715,11 +1033,21 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
         <div className="max-w-3xl mx-auto space-y-4">
           <div className="bg-white rounded-card border border-border p-5 shadow-card flex items-center gap-4">
             <div className="h-14 w-14 rounded-full bg-navy text-white text-lg font-bold flex items-center justify-center shrink-0">
-              AM
+              {mode === "live" && user?.first_name
+                ? user.first_name.charAt(0).toUpperCase()
+                : "A"}
             </div>
             <div>
-              <h2 className="text-xl font-bold text-navy">Alex Morgan</h2>
-              <p className="text-sm text-ink-secondary">alex.morgan@demo.local · (202) 555-0148</p>
+              <h2 className="text-xl font-bold text-navy">
+                {mode === "live" && user?.first_name
+                  ? `${user.first_name} ${user.last_name ?? ""}`.trim()
+                  : "Alex Morgan"}
+              </h2>
+              <p className="text-sm text-ink-secondary">
+                {mode === "live" && user?.email
+                  ? user.email
+                  : "alex.morgan@demo.local · (202) 555-0148"}
+              </p>
             </div>
           </div>
 
@@ -727,7 +1055,7 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
             {[
               { label: "Personal information", desc: "Name and callback contact details" },
               { label: "Emergency contacts", desc: "Manage trusted contacts (Demo)" },
-              { label: "Saved addresses", desc: "24 Juniper Lane, Juniper District" },
+              { label: "Saved addresses", desc: "No saved addresses" },
               { label: "Notification preferences", desc: "SMS and in-app status updates" },
               { label: "Account security", desc: "Password and session settings" },
             ].map((row) => (
@@ -755,7 +1083,11 @@ export function PatientPortal({ defaultTab }: { defaultTab?: PatientTab }) {
 
           <div className="flex items-start gap-2 text-xs text-ink-muted pt-2">
             <ShieldCheck className="h-4 w-4 text-teal shrink-0" aria-hidden="true" />
-            <span>Demo profile using fictional patient information.</span>
+            <span>
+              {mode === "live"
+                ? "Live profile using your authenticated account."
+                : "Demo profile using fictional patient information."}
+            </span>
           </div>
         </div>
       )}

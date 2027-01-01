@@ -1,0 +1,8 @@
+{
+  "hospital_id": "b90b68d2-a443-4180-b02d-3db1dd6b1db3",
+  "ambulance_id": "8a1e8f59-bfbb-4dfd-b012-bb5205cafef2",
+  "dispatcher_email": "verify_dispatcher@example.com",
+  "driver_email": "verify_driver@example.com",
+  "hospital_email": "verify_hospital@example.com",
+  "patient_email": "verify_patient@example.com"
+}

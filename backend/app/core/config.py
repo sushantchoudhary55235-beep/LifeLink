@@ -27,12 +27,6 @@ class Settings(BaseSettings):
     DATABASE_POOL_SIZE: int = 10
     DATABASE_MAX_OVERFLOW: int = 20
 
-    # Redis
-    REDIS_URL: str = Field(
-        default="redis://localhost:6379/0",
-        description="Redis connection URL",
-    )
-
     # RabbitMQ
     RABBITMQ_URL: str = Field(
         default="amqp://lifelink:lifelink@localhost:5672/",
@@ -69,7 +63,22 @@ class Settings(BaseSettings):
 
     # External Services
     MAPBOX_TOKEN: str | None = None
-    OSRM_URL: str = "http://localhost:5000"
+    MAPBOX_GEOCODING_URL: str = "https://api.mapbox.com/geocoding/v5/mapbox.places"
+    MAPBOX_DIRECTIONS_URL: str = "https://api.mapbox.com/directions/v5/mapbox/driving"
+    OSRM_URL: str = "https://router.project-osrm.org"
+    MOCK_ROUTING: bool = False
+    REAL_GPS_ENABLED: bool = False
+
+
+    # Prototype staff registration auto-approval (disabled in production)
+    AUTO_APPROVE_STAFF_REGISTRATION: bool = True
+
+    # Email (optional; verification emails require these to be set)
+    SMTP_HOST: str | None = None
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str | None = None
+    SMTP_PASSWORD: str | None = None
+    SMTP_FROM_EMAIL: str | None = None
 
     # Encryption
     ENCRYPTION_KEY: str | None = Field(

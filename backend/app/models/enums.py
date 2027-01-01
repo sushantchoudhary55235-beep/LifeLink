@@ -7,6 +7,15 @@ These correspond to the 16 PostgreSQL ENUM types defined in the database schema.
 import enum
 
 
+class GuestSessionStatus(enum.StrEnum):
+    """Guest session lifecycle states."""
+
+    ACTIVE = "ACTIVE"
+    CONVERTED = "CONVERTED"
+    REVOKED = "REVOKED"
+    EXPIRED = "EXPIRED"
+
+
 class UserRole(enum.StrEnum):
     """User roles for RBAC."""
 
@@ -190,9 +199,15 @@ class ReleaseReason(enum.StrEnum):
     CANCELLED = "cancelled"
 
 
+class ApprovalStatus(enum.StrEnum):
+    """User account approval statuses."""
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+
+
 class AuditOperation(enum.StrEnum):
     """Audit log operation types."""
-
     INSERT = "INSERT"
     UPDATE = "UPDATE"
     DELETE = "DELETE"

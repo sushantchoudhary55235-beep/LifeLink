@@ -119,7 +119,12 @@ class Hospital(BaseModel):
         comment="On-site cardiac catheterization lab",
     )
     diversion_status: Mapped[HospitalDiversion] = mapped_column(
-        Enum(HospitalDiversion, values_callable=lambda x: [e.value for e in x]),
+        Enum(
+            HospitalDiversion,
+            values_callable=lambda x: [e.value for e in x],
+            name="hospital_diversion",
+            create_type=False,
+        ),
         default=HospitalDiversion.NORMAL,
         nullable=False,
     )

@@ -57,10 +57,10 @@ def estimated_travel_time_min(
 # ── Eligibility checks ──────────────────────────────────────────────────────
 
 def check_ambulance_availability(ambulance: dict[str, Any]) -> bool:
-    """Return True if the ambulance is active and AVAILABLE."""
+    """Return True if the ambulance is active and AVAILABLE (case-insensitive)."""
     status = ambulance.get("status", "")
     is_active = ambulance.get("is_active", False)
-    return is_active and status == "available"
+    return is_active and str(status).lower() == "available"
 
 
 def check_ambulance_not_assigned(ambulance_dispatches: list[dict[str, Any]]) -> bool:
@@ -78,11 +78,12 @@ def check_ambulance_not_assigned(ambulance_dispatches: list[dict[str, Any]]) -> 
 def check_crew_availability(crew_data: dict[str, Any] | None) -> bool:
     """Return True if crew data exists and crew is available.
 
-    Explicitly: if crew data is missing, we do NOT silently assume suitability.
-    Return False so the caller can decide how to handle the gap.
+    Missing crew data does NOT block eligibility: the 18 seeded Pune ambulances
+    may not have crew assignments (driver_id null), but they are still eligible
+    for auto-assignment. Only an explicitly inactive crew blocks.
     """
     if crew_data is None:
-        return False
+        return True
     is_active = crew_data.get("is_active", True)
     # If we have crew info, require it to be active
     return bool(is_active)

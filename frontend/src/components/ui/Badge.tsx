@@ -110,23 +110,23 @@ export function stageToBadge(stage: string): { tone: StatusBadgeTone; label: str
     case "received":
       return { tone: "pending", label: "Received" }
     case "reviewing":
-      return { tone: "pending", label: "Reviewing" }
+      return { tone: "pending", label: "Dispatcher is reviewing your request" }
     case "assigned":
-      return { tone: "assigned", label: "Assigned" }
+      return { tone: "assigned", label: "Ambulance assigned" }
     case "driver_accepted":
       return { tone: "assigned", label: "Driver accepted" }
     case "enroute_pickup":
-      return { tone: "enroute", label: "En route" }
+      return { tone: "enroute", label: "Ambulance on the way" }
     case "arrived_pickup":
-      return { tone: "available", label: "Arrived" }
+      return { tone: "available", label: "Ambulance arrived" }
     case "patient_onboard":
       return { tone: "enroute", label: "Patient onboard" }
     case "enroute_hospital":
-      return { tone: "enroute", label: "Transporting" }
+      return { tone: "enroute", label: "Transporting to hospital" }
     case "arrived_hospital":
-      return { tone: "assigned", label: "At hospital" }
+      return { tone: "assigned", label: "Arrived at hospital" }
     case "handover_completed":
-      return { tone: "completed", label: "Completed" }
+      return { tone: "completed", label: "Patient handed over" }
     case "cancelled":
       return { tone: "cancelled", label: "Cancelled" }
     default:

@@ -36,11 +36,22 @@ class Dispatch(BaseModel):
         nullable=True,
     )
     status: Mapped[DispatchStatus] = mapped_column(
+        Enum(
+            DispatchStatus,
+            values_callable=lambda x: [e.value for e in x],
+            name="dispatch_status",
+            create_type=False,
+        ),
         default=DispatchStatus.ASSIGNED,
         nullable=False,
     )
     override_reason: Mapped[OverrideReason | None] = mapped_column(
-        Enum(OverrideReason, values_callable=lambda x: [e.value for e in x]),
+        Enum(
+            OverrideReason,
+            values_callable=lambda x: [e.value for e in x],
+            name="override_reason",
+            create_type=False,
+        ),
         nullable=True,
     )
     override_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -79,7 +90,12 @@ class Dispatch(BaseModel):
         nullable=True,
     )
     cancellation_reason: Mapped[CancellationReason | None] = mapped_column(
-        Enum(CancellationReason, values_callable=lambda x: [e.value for e in x]),
+        Enum(
+            CancellationReason,
+            values_callable=lambda x: [e.value for e in x],
+            name="cancellation_reason",
+            create_type=False,
+        ),
         nullable=True,
     )
 
@@ -168,7 +184,12 @@ class DispatchCrewAssignment(BaseModel):
         nullable=False,
     )
     role: Mapped[CrewRole] = mapped_column(
-        SAEnum(CrewRole, values_callable=lambda x: [e.value for e in x]),
+        SAEnum(
+            CrewRole,
+            values_callable=lambda x: [e.value for e in x],
+            name="crew_role",
+            create_type=False,
+        ),
         default=CrewRole.CREW,
         nullable=False,
     )

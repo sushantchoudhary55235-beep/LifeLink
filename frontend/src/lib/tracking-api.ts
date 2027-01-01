@@ -10,12 +10,25 @@ export interface TrackingRequest {
   updated_at?: string
   accepted_at?: string
   last_status_change_at?: string
+  ambulance_id?: string | null
+  ambulance_call_sign?: string | null
+  hospital_id?: string | null
+  hospital_name?: string | null
+  ambulance?: {
+    id: string
+    call_sign: string
+    location_lat?: number | null
+    location_lng?: number | null
+    status?: string | null
+    eta_min?: number | null
+  } | null
 }
 
 export interface TrackingDispatch {
   id: string
   request_id: string
   ambulance_id: string
+  hospital_id?: string | null
   status: string
   request_status: string
   ambulance_status: string
@@ -26,6 +39,7 @@ export interface TrackingDispatch {
   request_location_lat?: number
   ambulance_call_sign?: string
   ambulance_vehicle_id?: string
+  eta_min?: number | null
   ambulance_location_lng?: number
   ambulance_location_lat?: number
   assigned_at?: string
@@ -51,6 +65,15 @@ export interface WsLocationUpdate {
   remaining_distance_km: number
   eta_min: number
   simulated: boolean
+  route_coords?: [number, number][]
+  vehicle_id?: string | null
+  pickup_lng?: number
+  pickup_lat?: number
+  call_sign?: string | null
+  driver_name?: string | null
+  ambulance_number?: string | null
+  stage?: string
+  hospital_name?: string | null
 }
 
 export async function fetchTrackingRequest(requestId: string): Promise<TrackingRequest> {

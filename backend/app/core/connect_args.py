@@ -22,7 +22,11 @@ def build_connect_args(url: str) -> dict[str, object]:
     if scheme == "postgresql+asyncpg":
         if is_local:
             return {}
-        return {"ssl": ssl.create_default_context()}
+        # asyncpg: encrypt the connection (TLS) without strict cert verification,
+        # matching the original psycopg sslmode=require behaviour. Strict
+        # verification fails against Supabase's self-signed certificate chain
+        # in this environment.
+        return {"ssl": "require"}
 
     # psycopg (or any other postgres dialect)
     return {"sslmode": "require"}

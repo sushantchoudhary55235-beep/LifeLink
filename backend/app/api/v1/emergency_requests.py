@@ -18,6 +18,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from fastapi import status as http_status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -28,9 +29,10 @@ from app.core.errors import (
 )
 from app.core.security import verify_token
 from app.dependencies import get_current_user
-from app.models import EmergencyRequest, User
+from app.models import Ambulance, Dispatch, EmergencyRequest, Hospital, User
 from app.models.enums import RequestPriority, RequestStatus, UserRole
 from app.schemas.emergency_request import (
+    RequestAmbulanceInfo,
     RequestCreate,
     RequestResponse,
     RequestUpdate,
@@ -98,9 +100,41 @@ def _location_coords(
     return (lng, lat)
 
 
-def _to_response(request: EmergencyRequest) -> RequestResponse:
+def _to_response(
+    request: EmergencyRequest,
+    dispatch: Dispatch | None = None,
+    ambulance: Ambulance | None = None,
+    hospital: Hospital | None = None,
+) -> RequestResponse:
     """Map an EmergencyRequest model to the public response schema."""
     location_lng, location_lat = _location_coords(request.location)
+
+    # Resolve dispatch from relationship if not provided
+    if dispatch is None:
+        dispatch = getattr(request, "dispatch", None)
+
+    amb_info: RequestAmbulanceInfo | None = None
+    amb_obj: Ambulance | None = ambulance
+    if amb_obj is None and dispatch is not None:
+        amb_obj = getattr(dispatch, "ambulance", None)
+    if amb_obj is not None:
+        amb_lng, amb_lat = _location_coords(amb_obj.location)
+        amb_info = RequestAmbulanceInfo(
+            id=amb_obj.id,
+            call_sign=amb_obj.call_sign,
+            location_lat=amb_lat,
+            location_lng=amb_lng,
+            status=str(amb_obj.status) if amb_obj.status else None,
+            eta_min=None,
+        )
+
+    hosp_name: str | None = None
+    hosp_obj: Hospital | None = hospital
+    if hosp_obj is None and dispatch is not None:
+        hosp_obj = getattr(dispatch, "hospital", None)
+    if hosp_obj is not None:
+        hosp_name = hosp_obj.name
+
     return RequestResponse(
         id=request.id,
         priority=request.priority,
@@ -122,6 +156,11 @@ def _to_response(request: EmergencyRequest) -> RequestResponse:
         cancelled_by=request.cancelled_by,
         cancellation_reason=request.cancellation_reason,
         cancellation_note=request.cancellation_note,
+        ambulance_id=dispatch.ambulance_id if dispatch else None,
+        ambulance_call_sign=amb_info.call_sign if amb_info else None,
+        hospital_id=dispatch.hospital_id if dispatch else None,
+        hospital_name=hosp_name,
+        ambulance=amb_info,
     )
 
 
@@ -185,9 +224,12 @@ async def create_emergency_request(
         ) from exc
 
     logger.info(
-        "Emergency request created via API: id=%s priority=%s",
+        "Emergency request created via API: id=%s priority=%s submitted_lng=%.6f submitted_lat=%.6f persisted=%s",
         request.id,
         request.priority,
+        body.location_lng,
+        body.location_lat,
+        request.location,
     )
 
     # Audit trail entry (no previous hash for a newly created resource)
@@ -200,7 +242,55 @@ async def create_emergency_request(
         actor_role=actor_role,
     )
 
-    return _to_response(request)
+    # Auto-assign nearest hospital + ambulance and start GPS simulation
+    try:
+        from app.services.auto_assign_service import auto_assign_request
+        from app.api.v1.websocket import manager as ws_manager
+
+        result = await auto_assign_request(
+            request.id,
+            emergency_type=body.emergency_type,
+            ws_manager=ws_manager,
+        )
+        logger.info("Auto-assignment result for %s: %s", request.id, result)
+        if isinstance(result, dict) and result.get("error"):
+            logger.error("Auto-assignment returned error for %s: %s", request.id, result["error"])
+        # Refresh the request object so the response reflects the new status
+        await session.refresh(request)
+
+        # Load dispatch + ambulance + hospital for response enrichment
+        dispatch = None
+        ambulance = None
+        hospital_obj = None
+        if request.status == RequestStatus.ASSIGNED:
+            try:
+                ds_stmt = select(Dispatch).where(Dispatch.request_id == request.id)
+                ds_res = await session.execute(ds_stmt)
+                dispatch = ds_res.scalar_one_or_none()
+                if dispatch:
+                    ambulance = await session.get(Ambulance, dispatch.ambulance_id)
+                    if dispatch.hospital_id:
+                        hospital_obj = await session.get(Hospital, dispatch.hospital_id)
+            except Exception:
+                pass
+
+    except Exception as exc:
+        logger.exception("Auto-assignment failed for request %s", request.id)
+
+    # Load dispatch + ambulance + hospital (fallback if not set above)
+    if dispatch is None:
+        try:
+            ds_stmt = select(Dispatch).where(Dispatch.request_id == request.id)
+            ds_res = await session.execute(ds_stmt)
+            dispatch = ds_res.scalar_one_or_none()
+            if dispatch:
+                ambulance = await session.get(Ambulance, dispatch.ambulance_id)
+                if dispatch.hospital_id:
+                    hospital_obj = await session.get(Hospital, dispatch.hospital_id)
+        except Exception:
+            pass
+
+    return _to_response(request, dispatch=dispatch, ambulance=ambulance, hospital=hospital_obj)
 
 
 @router.get(
@@ -239,7 +329,23 @@ async def list_emergency_requests(  # noqa: PLR0913, PLR0917
         offset=offset,
         requester_id=requester_filter,
     )
-    return [_to_response(r) for r in requests]
+    out: list[RequestResponse] = []
+    for r in requests:
+        dispatch = None
+        ambulance = None
+        hospital_obj = None
+        try:
+            ds_stmt = select(Dispatch).where(Dispatch.request_id == r.id)
+            ds_res = await session.execute(ds_stmt)
+            dispatch = ds_res.scalar_one_or_none()
+            if dispatch:
+                ambulance = await session.get(Ambulance, dispatch.ambulance_id)
+                if dispatch.hospital_id:
+                    hospital_obj = await session.get(Hospital, dispatch.hospital_id)
+        except Exception:
+            pass
+        out.append(_to_response(r, dispatch=dispatch, ambulance=ambulance, hospital=hospital_obj))
+    return out
 
 
 @router.get(
@@ -264,7 +370,20 @@ async def get_emergency_request(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You cannot access another patient's request",
         )
-    return _to_response(request)
+    dispatch = None
+    ambulance = None
+    hospital_obj = None
+    try:
+        ds_stmt = select(Dispatch).where(Dispatch.request_id == request.id)
+        ds_res = await session.execute(ds_stmt)
+        dispatch = ds_res.scalar_one_or_none()
+        if dispatch:
+            ambulance = await session.get(Ambulance, dispatch.ambulance_id)
+            if dispatch.hospital_id:
+                hospital_obj = await session.get(Hospital, dispatch.hospital_id)
+    except Exception:
+        pass
+    return _to_response(request, dispatch=dispatch, ambulance=ambulance, hospital=hospital_obj)
 
 
 @router.patch(
@@ -335,7 +454,20 @@ async def update_emergency_request(
         previous_hash=await get_latest_audit_hash(session, "emergency_requests", request_id),
     )
 
-    return _to_response(request)
+    dispatch = None
+    ambulance = None
+    hospital_obj = None
+    try:
+        ds_stmt = select(Dispatch).where(Dispatch.request_id == request.id)
+        ds_res = await session.execute(ds_stmt)
+        dispatch = ds_res.scalar_one_or_none()
+        if dispatch:
+            ambulance = await session.get(Ambulance, dispatch.ambulance_id)
+            if dispatch.hospital_id:
+                hospital_obj = await session.get(Hospital, dispatch.hospital_id)
+    except Exception:
+        pass
+    return _to_response(request, dispatch=dispatch, ambulance=ambulance, hospital=hospital_obj)
 
 
 @router.delete(

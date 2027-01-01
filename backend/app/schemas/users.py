@@ -69,6 +69,10 @@ class LoginRequest(BaseModel):
         ),
     ]
     role: UserRole | None = Field(default=None)
+    selected_role: UserRole | None = Field(
+        default=None,
+        description="Portal role selected on the frontend; used only for verification",
+    )
 
 
 class RefreshRequest(BaseModel):
@@ -117,3 +121,46 @@ class ErrorDetail(BaseModel):
     """Standard error body for auth endpoints."""
 
     detail: str
+
+
+class StaffRegisterRequest(BaseModel):
+    """Request body for staff (dispatcher, EMT, hospital staff) registration."""
+
+    email: EmailStr = Field(
+        ...,
+        description="User email address",
+        examples=["dispatcher1@lifelink.demo"],
+    )
+    password: Annotated[
+        str,
+        Field(
+            ...,
+            min_length=8,
+            max_length=128,
+            description="User password",
+        ),
+    ]
+    first_name: Annotated[
+        str,
+        Field(
+            ...,
+            min_length=1,
+            max_length=100,
+            description="User first name",
+        ),
+    ]
+    last_name: Annotated[
+        str,
+        Field(
+            ...,
+            min_length=1,
+            max_length=100,
+            description="User last name",
+        ),
+    ]
+    phone: str | None = Field(default=None, max_length=20)
+    role: UserRole = Field(
+        ...,
+        description="Staff role: DISPATCHER, EMT, or HOSPITAL_STAFF",
+    )
+    hospital_id: UUID | None = Field(default=None, description="Required for hospital staff")

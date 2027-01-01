@@ -40,7 +40,12 @@ class IncomingPatient(BaseModel):
         comment="PII encrypted at application layer",
     )
     ward_type: Mapped[WardType] = mapped_column(
-        Enum(WardType, values_callable=lambda x: [e.value for e in x]),
+        Enum(
+            WardType,
+            values_callable=lambda x: [e.value for e in x],
+            name="ward_type",
+            create_type=False,
+        ),
         nullable=False,
     )
     bed_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -49,7 +54,12 @@ class IncomingPatient(BaseModel):
         nullable=True,
     )
     readiness_status: Mapped[ReadinessStatus] = mapped_column(
-        Enum(ReadinessStatus, values_callable=lambda x: [e.value for e in x]),
+        Enum(
+            ReadinessStatus,
+            values_callable=lambda x: [e.value for e in x],
+            name="readiness_status",
+            create_type=False,
+        ),
         default=ReadinessStatus.NOTIFIED,
         server_default=text("'notified'"),
         nullable=False,
