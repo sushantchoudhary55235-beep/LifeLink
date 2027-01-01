@@ -39,6 +39,12 @@ class TokenPayload(TypedDict):
     iat: int
     jti: str
 
+class GuestTokenPayload(TypedDict):
+    sub: str  # guest_session_id
+    iat: int
+    exp: int
+    jti: str
+
 
 def _ensure_key_pair() -> None:
     """Generate an RSA key pair if neither private nor public key is configured.
@@ -103,6 +109,72 @@ def create_refresh_token(subject: str) -> str:
     }
     _token: str = jwt.encode(payload, settings.JWT_PRIVATE_KEY, algorithm=settings.JWT_ALGORITHM)
     return _token
+
+
+def create_guest_access_token(
+    session_id: str,
+    expires_delta: timedelta | None = None,
+) -> str:
+    """Create an RS256 guest access token bound to a guest session."""
+    _ensure_key_pair()
+    now = datetime.now(UTC)
+    expire = now + (expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES))
+    payload: dict[str, object] = {
+        "sub": session_id,
+        "role": "GUEST",
+        "exp": int(expire.timestamp()),
+        "iat": int(now.timestamp()),
+        "jti": str(_uuid.uuid4()),
+    }
+    return str(jwt.encode(payload, settings.JWT_PRIVATE_KEY, algorithm=settings.JWT_ALGORITHM))
+
+
+def create_guest_refresh_token(
+    session_id: str,
+    expires_delta: timedelta | None = None,
+) -> str:
+    """Create an RS256 guest refresh token bound to a guest session."""
+    _ensure_key_pair()
+    now = datetime.now(UTC)
+    expire = now + (expires_delta or timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS))
+    payload: dict[str, object] = {
+        "sub": session_id,
+        "role": "guest_refresh",
+        "exp": int(expire.timestamp()),
+        "iat": int(now.timestamp()),
+        "jti": str(_uuid.uuid4()),
+    }
+    return str(jwt.encode(payload, settings.JWT_PRIVATE_KEY, algorithm=settings.JWT_ALGORITHM))
+
+
+def verify_guest_token(token: str) -> GuestTokenPayload | None:
+    """Verify a guest access token and return its typed payload."""
+    _ensure_key_pair()
+    try:
+        decoded = jwt.decode(
+            token,
+            settings.JWT_PUBLIC_KEY,
+            algorithms=[settings.JWT_ALGORITHM],
+        )
+    except JWTError:
+        return None
+    if decoded.get("role") != "GUEST":
+        return None
+    sub = decoded.get("sub")
+    if not isinstance(sub, str) or not sub:
+        return None
+    return GuestTokenPayload(
+        sub=sub,
+        iat=int(decoded.get("iat", 0) or 0),
+        exp=int(decoded.get("exp", 0) or 0),
+        jti=str(decoded.get("jti", "") or ""),
+    )
+
+
+def verify_guest_refresh_token(token: str) -> TokenPayload | None:
+    """Verify a guest refresh token and return its typed payload."""
+    payload = verify_token(token, expected_role="guest_refresh")
+    return payload
 
 
 def verify_token(token: str, expected_role: str | None = None) -> TokenPayload | None:

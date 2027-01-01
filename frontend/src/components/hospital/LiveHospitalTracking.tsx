@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/Button"
 import { PriorityBadge, StatusBadge } from "@/components/ui/Badge"
 import { AlertBanner } from "@/components/ui/AlertBanner"
 import { createTopicSocket, getTokenFromStorage } from "@/lib/ws-client"
+import { getAccessToken } from "@/lib/auth"
 
 export function LiveHospitalTracking({ hospitalId }: { hospitalId: string }) {
   const { showToast } = useToast()
@@ -41,7 +42,7 @@ export function LiveHospitalTracking({ hospitalId }: { hospitalId: string }) {
 
   // WebSocket for real-time updates
   useEffect(() => {
-    const token = getTokenFromStorage()
+    const token = getAccessToken() ?? getTokenFromStorage()
     if (!token) return
 
     const socket = createTopicSocket({

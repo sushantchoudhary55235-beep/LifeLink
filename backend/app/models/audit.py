@@ -131,11 +131,21 @@ class Notification(Base):
         nullable=False,
     )
     type: Mapped[NotificationType] = mapped_column(
-        Enum(NotificationType, values_callable=lambda x: [e.value for e in x]),
+        Enum(
+            NotificationType,
+            values_callable=lambda x: [e.value for e in x],
+            name="notification_type",
+            create_type=False,
+        ),
         nullable=False,
     )
     channel: Mapped[NotificationChannel] = mapped_column(
-        Enum(NotificationChannel, values_callable=lambda x: [e.value for e in x]),
+        Enum(
+            NotificationChannel,
+            values_callable=lambda x: [e.value for e in x],
+            name="notification_channel",
+            create_type=False,
+        ),
         nullable=False,
     )
     priority: Mapped[str] = mapped_column(
@@ -147,7 +157,12 @@ class Notification(Base):
     body: Mapped[str | None] = mapped_column(Text, nullable=True)
     payload: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     status: Mapped[NotificationStatus] = mapped_column(
-        Enum(NotificationStatus, values_callable=lambda x: [e.value for e in x]),
+        Enum(
+            NotificationStatus,
+            values_callable=lambda x: [e.value for e in x],
+            name="notification_status",
+            create_type=False,
+        ),
         default=NotificationStatus.PENDING,
         nullable=False,
     )

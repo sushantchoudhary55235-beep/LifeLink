@@ -1,56 +1,80 @@
 "use client"
 
-import { Suspense, useState } from "react"
+import { Suspense, useEffect, useState } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
-import { ArrowRight, ShieldCheck } from "lucide-react"
-import { apiFetch, ROUTES } from "@/lib/api"
-import { setTokens, decodeJwt } from "@/lib/auth"
-import type { LoginCredentials, UserRole } from "@/lib/types"
+import { ArrowRight, User, LayoutDashboard, Radio, Building2, Shield } from "lucide-react"
+import { ApiError } from "@/lib/api"
+import { useAuth } from "@/lib/auth-context"
+import { resolvePostLoginPath } from "@/lib/auth"
+import { UserProfile } from "@/lib/user-api"
 import { Logo } from "@/components/ui/Logo"
 import { Button } from "@/components/ui/Button"
 import { AlertBanner } from "@/components/ui/AlertBanner"
+import { LoadingState } from "@/components/ui/EmptyState"
 
-const demoPortals = [
-  { label: "Patient", href: "/patient", role: "PATIENT" as UserRole, desc: "Book & track" },
-  { label: "Dispatcher", href: "/dispatch", role: "DISPATCHER" as UserRole, desc: "Queue & assign" },
-  { label: "Driver / EMT", href: "/driver", role: "EMT" as UserRole, desc: "Field status" },
-  { label: "Hospital", href: "/hospital", role: "HOSPITAL_STAFF" as UserRole, desc: "Beds & handover" },
-  { label: "Super Admin", href: "/admin", role: "ADMIN" as UserRole, desc: "System ops" },
+type RoleKey = "PATIENT" | "DISPATCHER" | "EMT" | "HOSPITAL_STAFF" | "ADMIN"
+
+const ROLES: { key: RoleKey; title: string; description: string; icon: typeof User }[] = [
+  { key: "PATIENT", title: "Patient", description: "Request emergency ambulance and track the journey.", icon: User },
+  { key: "DISPATCHER", title: "Dispatcher", description: "Assign crews and coordinate emergency response.", icon: LayoutDashboard },
+  { key: "EMT", title: "Driver / EMT", description: "Accept assignments and update journey status.", icon: Radio },
+  { key: "HOSPITAL_STAFF", title: "Hospital Staff", description: "Manage bed availability and acknowledge handovers.", icon: Building2 },
+  { key: "ADMIN", title: "Admin", description: "System overview and user/role management.", icon: Shield },
 ]
 
-function LoginForm() {
+function RoleSelection({ onSelect }: { onSelect: (role: RoleKey) => void }) {
+  return (
+    <div className="space-y-3">
+      {ROLES.map((role) => {
+        const Icon = role.icon
+        return (
+          <button
+            key={role.key}
+            type="button"
+            onClick={() => onSelect(role.key)}
+            className="w-full text-left bg-white rounded-card border border-border hover:border-navy/40 p-4 shadow-card transition-all flex items-start gap-3"
+          >
+            <div className="h-10 w-10 rounded-control bg-surface-app border border-border flex items-center justify-center shrink-0 text-navy">
+              <Icon className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div>
+              <p className="text-sm font-bold text-navy">{role.title}</p>
+              <p className="text-xs text-ink-secondary mt-0.5 leading-relaxed">{role.description}</p>
+            </div>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+function LoginForm({ selectedRole, onBack }: { selectedRole: RoleKey; onBack: () => void }) {
   const searchParams = useSearchParams()
   const router = useRouter()
+  const { login, user, loading: authLoading } = useAuth()
   const registered = searchParams.get("registered") === "true"
-  const presetRole = searchParams.get("role")
+  const nextPath = searchParams.get("next")
+  const sessionExpired = searchParams.get("expired") === "true"
 
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
-  const [role, setRole] = useState<string>(presetRole ?? "")
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
+  const [errorTitle, setErrorTitle] = useState("Sign in failed")
 
-  const routeByRole = (r: string) => {
-    switch (r.toLowerCase()) {
-      case "dispatcher":
-        return "/dispatch"
-      case "emt":
-      case "driver":
-        return "/driver"
-      case "hospital_staff":
-      case "hospital":
-        return "/hospital"
-      case "admin":
-        return "/admin"
-      default:
-        return "/patient"
-    }
-  }
+  const roleInfo = ROLES.find((r) => r.key === selectedRole)
+
+  useEffect(() => {
+    if (authLoading || !user) return
+    router.replace(resolvePostLoginPath(user.role, nextPath))
+  }, [authLoading, user, nextPath, router])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!email || !password) {
+    if (loading) return
+    if (!email.trim() || !password) {
+      setErrorTitle("Missing details")
       setError("Enter both your email address and password to continue.")
       return
     }
@@ -58,97 +82,188 @@ function LoginForm() {
     setError("")
 
     try {
-      const credentials: LoginCredentials = {
-        email,
-        password,
-        role: (role || undefined) as UserRole | undefined,
+      const profile: UserProfile = await login(email.trim(), password, selectedRole)
+      if (profile.role !== selectedRole) {
+        throw new Error("ROLE_MISMATCH")
       }
-      const response = await apiFetch<{ access_token: string; refresh_token?: string }>(
-        ROUTES.LOGIN,
-        {
-          method: "POST",
-          body: JSON.stringify(credentials),
+      router.replace(resolvePostLoginPath(profile.role, nextPath))
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.status === 401) {
+          setErrorTitle("Sign in failed")
+          setError("Invalid email or password. Check your details and try again.")
+        } else if (err.status === 403) {
+          setErrorTitle("Account cannot sign in")
+          setError(err.detail)
+        } else if (err.status === 422) {
+          setErrorTitle("Check your details")
+          setError(err.detail)
+        } else {
+          setErrorTitle("Sign in failed")
+          setError(err.detail)
         }
-      )
-      setTokens(response.access_token, response.refresh_token)
-      const decodedRole = decodeJwt(response.access_token)?.role ?? role
-      router.push(routeByRole(decodedRole))
-    } catch {
-      setError(
-        "Unable to reach the authentication server right now. Use a demo workspace below to explore the frontend prototype."
-      )
+      } else if (err instanceof Error && err.message === "ROLE_MISMATCH") {
+        setErrorTitle("Access denied")
+        setError(
+          "This account is not authorized for the selected portal. " +
+          "Please select the correct role or contact your administrator."
+        )
+      } else {
+        setErrorTitle("Sign in failed")
+        setError("Could not sign in. Check your connection and try again.")
+      }
     } finally {
       setLoading(false)
     }
   }
 
+  if (authLoading) {
+    return <LoadingState label="Checking your session…" />
+  }
+
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      {registered && (
-        <AlertBanner
-          tone="success"
-          title="Account created"
-          description="Sign in with your email and password, or open the Patient demo portal."
-        />
-      )}
-
-      <div>
-        <label htmlFor="email" className="block text-sm font-semibold text-navy mb-1.5">
-          Email address
-        </label>
-        <input
-          id="email"
-          type="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          placeholder="you@example.com"
-          autoComplete="email"
-          className="w-full min-h-[44px] px-3.5 rounded-control border border-border-strong bg-white text-sm text-navy placeholder:text-ink-muted focus:border-info focus:ring-2 focus:ring-info-100 outline-none"
-          required
-        />
-      </div>
-
-      <div>
-        <label htmlFor="password" className="block text-sm font-semibold text-navy mb-1.5">
-          Password
-        </label>
-        <input
-          id="password"
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          placeholder="Enter your password"
-          autoComplete="current-password"
-          className="w-full min-h-[44px] px-3.5 rounded-control border border-border-strong bg-white text-sm text-navy placeholder:text-ink-muted focus:border-info focus:ring-2 focus:ring-info-100 outline-none"
-          required
-        />
-      </div>
-
-      <div>
-        <label htmlFor="role" className="block text-sm font-semibold text-navy mb-1.5">
-          Portal (optional)
-        </label>
-        <select
-          id="role"
-          value={role}
-          onChange={(e) => setRole(e.target.value)}
-          className="w-full min-h-[44px] px-3.5 rounded-control border border-border-strong bg-white text-sm text-navy focus:border-info focus:ring-2 focus:ring-info-100 outline-none"
+    <div className="space-y-4">
+      <div className="flex items-center justify-between mb-2">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+            Signing in to
+          </p>
+          <p className="text-sm font-bold text-navy">{roleInfo?.title} portal</p>
+        </div>
+        <button
+          type="button"
+          onClick={onBack}
+          className="text-xs font-semibold text-info-700 hover:underline"
         >
-          <option value="">Patient portal (default)</option>
-          <option value="DISPATCHER">Dispatcher console</option>
-          <option value="EMT">Driver / EMT workspace</option>
-          <option value="HOSPITAL_STAFF">Hospital portal</option>
-          <option value="ADMIN">Super Admin</option>
-        </select>
+          Change role
+        </button>
       </div>
 
-      {error && <AlertBanner tone="warning" title="Sign in unavailable" description={error} />}
+      <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+        {registered && (
+          <AlertBanner
+            tone="success"
+            title="Account created"
+            description="Sign in with your email and password."
+          />
+        )}
+        {sessionExpired && !registered && (
+          <AlertBanner
+            tone="warning"
+            title="Session ended"
+            description="Your session expired. Sign in again to continue."
+          />
+        )}
 
-      <Button type="submit" variant="primary" size="lg" fullWidth loading={loading}>
-        Sign in
-        <ArrowRight className="h-4 w-4" aria-hidden="true" />
-      </Button>
-    </form>
+        <div>
+          <label htmlFor="email" className="block text-sm font-semibold text-navy mb-1.5">
+            Email address
+          </label>
+          <input
+            id="email"
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="you@example.com"
+            autoComplete="email"
+            required
+            className="w-full min-h-[44px] px-3.5 rounded-control border border-border-strong bg-white text-sm text-navy placeholder:text-ink-muted focus:border-info focus:ring-2 focus:ring-info-100 outline-none"
+          />
+        </div>
+
+        <div>
+          <label htmlFor="password" className="block text-sm font-semibold text-navy mb-1.5">
+            Password
+          </label>
+          <input
+            id="password"
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Enter your password"
+            autoComplete="current-password"
+            required
+            className="w-full min-h-[44px] px-3.5 rounded-control border border-border-strong bg-white text-sm text-navy placeholder:text-ink-muted focus:border-info focus:ring-2 focus:ring-info-100 outline-none"
+          />
+        </div>
+
+        {error && <AlertBanner tone="error" title={errorTitle} description={error} />}
+
+        <Button type="submit" variant="primary" size="lg" fullWidth loading={loading} disabled={loading}>
+          Sign in
+          <ArrowRight className="h-4 w-4" aria-hidden="true" />
+        </Button>
+      </form>
+    </div>
+  )
+}
+
+function LoginPageContent() {
+  const searchParams = useSearchParams()
+  const { user, loading: authLoading } = useAuth()
+  const roleParam = searchParams.get("role")
+  const initialRole = roleParam
+    ? (roleParam.toUpperCase() as RoleKey)
+    : null
+  const [selectedRole, setSelectedRole] = useState<RoleKey | null>(
+    initialRole && ["PATIENT", "DISPATCHER", "EMT", "HOSPITAL_STAFF", "ADMIN"].includes(initialRole)
+      ? initialRole
+      : null
+  )
+
+  const registrationInfo = selectedRole
+    ? {
+        PATIENT: { text: "New patient? Create a patient account", label: "Create a patient account" },
+        DISPATCHER: { text: "New dispatcher? Register as dispatcher", label: "Register as dispatcher" },
+        EMT: { text: "New driver? Register as driver", label: "Register as driver" },
+        HOSPITAL_STAFF: { text: "New hospital staff? Register as hospital staff", label: "Register as hospital staff" },
+        ADMIN: { text: "New admin? Contact administrator", label: "Contact administrator" },
+      }[selectedRole]
+    : { text: "New patient? Create a patient account", label: "Create a patient account" }
+
+  // If already authenticated, redirect to their workspace
+  useEffect(() => {
+    if (authLoading || !user) return
+    const role = user.role
+    const home = resolvePostLoginPath(role, searchParams.get("next"))
+    window.location.href = home
+  }, [authLoading, user, searchParams])
+
+  if (authLoading) {
+    return <LoadingState label="Checking your session…" />
+  }
+
+  if (user) {
+    return <LoadingState label="Redirecting…" />
+  }
+
+  if (!selectedRole) {
+    return (
+      <>
+        <RoleSelection onSelect={setSelectedRole} />
+        <div className="mt-5 pt-5 border-t border-border text-center text-sm text-ink-secondary">
+          New patient?{" "}
+          <Link href="/register" className="font-semibold text-navy hover:text-action underline-offset-2 hover:underline">
+            Create a patient account
+          </Link>
+        </div>
+      </>
+    )
+  }
+
+  return (
+    <>
+      <LoginForm selectedRole={selectedRole} onBack={() => setSelectedRole(null)} />
+      <div className="mt-5 pt-5 border-t border-border text-center text-sm text-ink-secondary">
+        {registrationInfo.text.split("?")[0]}?{" "}
+        <Link
+          href={`/register?role=${selectedRole}`}
+          className="font-semibold text-navy hover:text-action underline-offset-2 hover:underline"
+        >
+          {registrationInfo.label}
+        </Link>
+      </div>
+    </>
   )
 }
 
@@ -157,11 +272,8 @@ export default function LoginPage() {
     <div className="min-h-screen bg-surface-app flex flex-col">
       <header className="h-16 bg-white border-b border-border px-4 sm:px-6 flex items-center justify-between">
         <Logo />
-        <Link
-          href="/patient?tab=book"
-          className="text-sm font-semibold text-action hover:text-action-hover"
-        >
-          Request ambulance
+        <Link href="/" className="text-sm font-semibold text-navy hover:text-action">
+          Back to home
         </Link>
       </header>
 
@@ -170,43 +282,14 @@ export default function LoginPage() {
           <div className="text-center">
             <h1 className="text-[28px] font-bold text-navy">Sign in to LifeLink</h1>
             <p className="text-sm text-ink-secondary mt-1.5">
-              Patients sign in with their account. Operational staff use authorized portals.
+              Select your role, then enter your credentials.
             </p>
           </div>
 
           <div className="bg-white rounded-panel border border-border shadow-card p-6">
             <Suspense fallback={<div className="h-52 rounded-card bg-surface-muted animate-pulse" />}>
-              <LoginForm />
+              <LoginPageContent />
             </Suspense>
-
-            <div className="mt-5 pt-5 border-t border-border text-center text-sm text-ink-secondary">
-              New patient?{" "}
-              <Link href="/register" className="font-semibold text-navy hover:text-action underline-offset-2 hover:underline">
-                Create a patient account
-              </Link>
-            </div>
-          </div>
-
-          {/* Demo Workspace Quick Access */}
-          <div className="bg-white rounded-card border border-border p-4 shadow-card">
-            <div className="flex items-center gap-2 mb-3">
-              <ShieldCheck className="h-4 w-4 text-teal" aria-hidden="true" />
-              <p className="text-xs font-semibold uppercase tracking-wider text-navy">
-                Explore Demo Workspaces (No login required)
-              </p>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {demoPortals.map((dp) => (
-                <Link
-                  key={dp.href}
-                  href={dp.href}
-                  className="rounded-control border border-border bg-surface-app hover:bg-navy-50 hover:border-navy/30 px-3 py-2.5 transition-colors"
-                >
-                  <p className="text-xs font-bold text-navy">{dp.label}</p>
-                  <p className="text-[11px] text-ink-muted">{dp.desc}</p>
-                </Link>
-              ))}
-            </div>
           </div>
 
           <p className="text-xs text-center text-ink-muted">

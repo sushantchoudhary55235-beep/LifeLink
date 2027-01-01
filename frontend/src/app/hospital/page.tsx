@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { ProtectedRoute } from "@/components/auth/ProtectedRoute"
 import { HospitalPortal } from "@/components/hospital/HospitalPortal"
 
 export const metadata: Metadata = {
@@ -6,5 +7,9 @@ export const metadata: Metadata = {
 }
 
 export default function HospitalPage() {
-  return <HospitalPortal />
+  return (
+    <ProtectedRoute allowedRoles={["HOSPITAL_STAFF"]}>
+      <HospitalPortal />
+    </ProtectedRoute>
+  )
 }

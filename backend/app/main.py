@@ -15,9 +15,11 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1 import (
+    admin,
     ambulances,
     auth,
     dispatch,
+    guest_requests,
     dispatches,
     driver,
     emergency_requests,
@@ -56,9 +58,21 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Allow private-network (localhost) requests from the frontend dev server.
+# Browsers enforce Private Network Access (PNA) and may block localhost
+# requests unless the server explicitly allows them.
+@app.middleware("http")
+async def allow_private_network(request, call_next):
+    response = await call_next(request)
+    if request.headers.get("access-control-request-private-network") == "true":
+        response.headers["Access-Control-Allow-Private-Network"] = "true"
+    return response
+
 app.include_router(health.router, tags=["health"])
 app.include_router(auth.router, prefix="/api/v1", tags=["auth"])
+app.include_router(guest_requests.router, prefix="/api/v1", tags=["guest-requests"])
 app.include_router(users.router, prefix="/api/v1", tags=["users"])
+app.include_router(admin.router, prefix="/api/v1", tags=["admin"])
 app.include_router(ambulances.router, prefix="/api/v1", tags=["ambulances"])
 app.include_router(hospitals.router, prefix="/api/v1", tags=["hospitals"])
 app.include_router(emergency_requests.router, prefix="/api/v1", tags=["emergency-requests"])

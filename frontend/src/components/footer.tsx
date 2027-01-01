@@ -1,3 +1,4 @@
+
 import Link from "next/link"
 import { AlertTriangle } from "lucide-react"
 import { Logo } from "@/components/ui/Logo"
@@ -35,11 +36,6 @@ export default function Footer() {
               <li>
                 <Link href="/#smart-allocation" className="hover:text-white transition-colors">
                   Smart allocation
-                </Link>
-              </li>
-              <li>
-                <Link href="/patient?tab=book" className="hover:text-white transition-colors">
-                  Request ambulance
                 </Link>
               </li>
               <li>

@@ -10,8 +10,10 @@ from app.models.base import Base, BaseModel
 from app.models.crew import AmbulanceCrewAssignment, CrewMember
 from app.models.dispatches import Dispatch, DispatchCrewAssignment
 from app.models.emergency_requests import EmergencyRequest
+from app.models.guest_sessions import GuestSession
 from app.models.enums import (
     AmbulanceStatus,
+    GuestSessionStatus,
     AuditOperation,
     BedStatus,
     CancellationReason,
@@ -39,7 +41,9 @@ __all__ = [
     "Base",
     "BaseModel",
     # Enums
+        "GuestSessionStatus",
     "UserRole",
+
     "RequestPriority",
     "RequestStatus",
     "AmbulanceStatus",
@@ -60,6 +64,7 @@ __all__ = [
     "User",
     "ServiceAccount",
     "EmergencyRequest",
+    "GuestSession",
     "Ambulance",
     "Hospital",
     "HospitalBed",

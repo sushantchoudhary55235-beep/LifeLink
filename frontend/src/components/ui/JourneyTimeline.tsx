@@ -5,10 +5,12 @@ export function JourneyTimeline({
   currentStage,
   compact = false,
   timestamps,
+  completedStages,
 }: {
   currentStage: DemoJourneyStage
   compact?: boolean
   timestamps?: Record<string, string>
+  completedStages?: string[]
 }) {
   if (currentStage === "cancelled") {
     return (
@@ -79,7 +81,9 @@ export function JourneyTimeline({
   return (
     <ol className="relative space-y-0" aria-label="Detailed ambulance journey progress">
       {JOURNEY_STAGES.map((step, index) => {
-        const isDone = index < activeIdx || (currentStage === "handover_completed" && index === activeIdx)
+        const isDone = completedStages
+          ? completedStages.includes(step.key)
+          : index < activeIdx || (currentStage === "handover_completed" && index === activeIdx)
         const isCurrent = index === activeIdx && currentStage !== "handover_completed"
         const isLast = index === JOURNEY_STAGES.length - 1
         const stepNum = String(index + 1).padStart(2, "0")

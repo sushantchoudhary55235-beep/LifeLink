@@ -10,7 +10,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import BaseModel
-from app.models.enums import UserRole
+from app.models.enums import ApprovalStatus, UserRole
 
 
 class User(BaseModel):
@@ -54,6 +54,16 @@ class User(BaseModel):
         default=True,
         server_default=text("true"),
         nullable=False,
+    )
+    approval_status: Mapped[ApprovalStatus | None] = mapped_column(
+        Enum(
+            ApprovalStatus,
+            values_callable=lambda x: [e.value for e in x],
+            name="user_approval_status",
+            create_type=False,
+        ),
+        nullable=True,
+        default=ApprovalStatus.APPROVED,
     )
     last_login_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),

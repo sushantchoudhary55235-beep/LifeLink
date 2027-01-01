@@ -12,6 +12,8 @@ import {
   Users,
 } from "lucide-react"
 import { useDemo } from "@/lib/demo-store"
+import { apiFetch } from "@/lib/api"
+import { useEffect } from "react"
 import { AppShell, type ShellNavItem } from "@/components/ui/AppShell"
 import { Button } from "@/components/ui/Button"
 import { StatusBadge } from "@/components/ui/Badge"
@@ -36,6 +38,48 @@ export function AdminConsole() {
 
   const [tab, setTab] = useState<AdminTab>("overview")
   const [roleFilter, setRoleFilter] = useState("All")
+  const [pendingRequests, setPendingRequests] = useState<
+    { id: string; email: string; role: string; first_name: string | null; last_name: string | null; hospital_id: string | null; created_at: string | null }[]
+  >([])
+  const [approvalError, setApprovalError] = useState<string | null>(null)
+
+  const loadPending = async () => {
+    try {
+      const data = await apiFetch<
+        { id: string; email: string; role: string; first_name: string | null; last_name: string | null; hospital_id: string | null; created_at: string | null }[]
+      >("/api/v1/admin/users/approval-requests")
+      setPendingRequests(data)
+      setApprovalError(null)
+    } catch (e) {
+      setApprovalError(e instanceof Error ? e.message : "Failed to load approval requests")
+    }
+  }
+
+  useEffect(() => {
+    if (tab === "users") {
+      loadPending()
+    }
+  }, [tab])
+
+  const handleApprove = async (id: string) => {
+    try {
+      await apiFetch(`/api/v1/admin/users/${id}/approve`, { method: "POST" })
+      await loadPending()
+      showToast("Staff account approved")
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : "Approve failed", "error")
+    }
+  }
+
+  const handleReject = async (id: string) => {
+    try {
+      await apiFetch(`/api/v1/admin/users/${id}/reject`, { method: "POST" })
+      await loadPending()
+      showToast("Staff account rejected")
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : "Reject failed", "error")
+    }
+  }
 
   const navItems: ShellNavItem[] = [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
@@ -185,9 +229,63 @@ export function AdminConsole() {
 
       {/* USERS & ROLES */}
       {tab === "users" && (
-        <div className="bg-white rounded-card border border-border shadow-card overflow-hidden">
-          <div className="p-4 border-b border-border flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-base font-bold text-navy">Directory ({filteredUsers.length})</h2>
+        <div className="space-y-4">
+          <div className="bg-white rounded-card border border-border shadow-card overflow-hidden">
+            <div className="p-4 border-b border-border flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-base font-bold text-navy">Staff Approval Requests ({pendingRequests.length})</h2>
+              <Button variant="secondary" size="sm" onClick={loadPending}>Refresh</Button>
+            </div>
+            {approvalError && (
+              <div className="p-4 text-sm text-red-600">{approvalError}</div>
+            )}
+            {pendingRequests.length === 0 ? (
+              <div className="p-4 text-sm text-ink-secondary">No pending staff approval requests.</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm text-left min-w-[680px]">
+                  <thead className="bg-surface-app text-[11px] font-semibold uppercase tracking-wider text-ink-muted border-b border-border">
+                    <tr>
+                      <th className="px-4 py-3">Name</th>
+                      <th className="px-4 py-3">Email</th>
+                      <th className="px-4 py-3">Requested Role</th>
+                      <th className="px-4 py-3">Hospital/Facility</th>
+                      <th className="px-4 py-3">Registration Date</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {pendingRequests.map((u) => (
+                      <tr key={u.id} className="hover:bg-surface-app/60">
+                        <td className="px-4 py-3.5 font-semibold text-navy">
+                          {[u.first_name, u.last_name].filter(Boolean).join(" ") || "—"}
+                        </td>
+                        <td className="px-4 py-3.5 text-xs text-ink-secondary">{u.email}</td>
+                        <td className="px-4 py-3.5 text-xs font-medium text-navy">{u.role}</td>
+                        <td className="px-4 py-3.5 text-xs text-ink-secondary">{u.hospital_id ?? "—"}</td>
+                        <td className="px-4 py-3.5 text-xs text-ink-secondary">{u.created_at ?? "—"}</td>
+                        <td className="px-4 py-3.5">
+                          <StatusBadge tone="available" label="Pending" />
+                        </td>
+                        <td className="px-4 py-3.5 text-right space-x-2">
+                          <Button variant="teal" size="sm" onClick={() => handleApprove(u.id)}>
+                            Approve
+                          </Button>
+                          <Button variant="secondary" size="sm" onClick={() => handleReject(u.id)}>
+                            Reject
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div className="bg-white rounded-card border border-border shadow-card overflow-hidden">
+            <div className="p-4 border-b border-border flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-base font-bold text-navy">Directory ({filteredUsers.length})</h2>
             <div className="flex flex-wrap gap-1.5">
               {["All", "Patient", "Dispatcher", "Driver / EMT", "Hospital Staff", "Super Admin"].map(
                 (r) => (
@@ -251,6 +349,7 @@ export function AdminConsole() {
             </table>
           </div>
         </div>
+      </div>
       )}
 
       {/* FLEET MANAGEMENT */}
@@ -418,7 +517,7 @@ export function AdminConsole() {
               <div>
                 <p className="text-sm font-semibold text-navy">Reset prototype state</p>
                 <p className="text-xs text-ink-secondary">
-                  Restores initial Juniper District requests, units, hospitals, and logs.
+Clears local workspace state. No demo data is restored.
                 </p>
               </div>
               <Button
@@ -430,7 +529,7 @@ export function AdminConsole() {
                 }}
               >
                 <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                Reset demo data
+                Reset workspace
               </Button>
             </div>
           </div>

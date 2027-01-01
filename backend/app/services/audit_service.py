@@ -57,11 +57,17 @@ async def log_audit_event(  # noqa: PLR0913
     op = AuditOperation(action.upper())
     p_hash = _hash_payload(payload)
 
+    resolved_role = None
+    if actor_role:
+        try:
+            resolved_role = UserRole(actor_role)
+        except ValueError:
+            resolved_role = None
     entry = AuditLog(
         event_id=UUID(int=0),  # set below
         timestamp=datetime.now(UTC),
         actor_id=actor_id,
-        actor_role=UserRole(actor_role) if actor_role else None,
+        actor_role=resolved_role,
         action=op.value,
         resource_type=resource_type,
         resource_id=resource_id,

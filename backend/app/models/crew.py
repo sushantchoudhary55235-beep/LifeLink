@@ -41,13 +41,23 @@ class CrewMember(BaseModel):
     email: Mapped[str | None] = mapped_column(nullable=True)
     phone: Mapped[str | None] = mapped_column(nullable=True)
     role: Mapped[CrewRole] = mapped_column(
-        Enum(CrewRole, values_callable=lambda x: [e.value for e in x]),
+        Enum(
+            CrewRole,
+            values_callable=lambda x: [e.value for e in x],
+            name="crew_role",
+            create_type=False,
+        ),
         nullable=False,
         server_default=text("'crew'"),
     )
     license_number: Mapped[str | None] = mapped_column(String(50), nullable=True)
     license_type: Mapped[LicenseType | None] = mapped_column(
-        Enum(LicenseType, values_callable=lambda x: [e.value for e in x]),
+        Enum(
+            LicenseType,
+            values_callable=lambda x: [e.value for e in x],
+            name="license_type",
+            create_type=False,
+        ),
         nullable=True,
     )
     license_expiry: Mapped[datetime | None] = mapped_column(
@@ -115,7 +125,12 @@ class AmbulanceCrewAssignment(BaseModel):
         nullable=False,
     )
     role: Mapped[CrewRole] = mapped_column(
-        Enum(CrewRole, values_callable=lambda x: [e.value for e in x]),
+        Enum(
+            CrewRole,
+            values_callable=lambda x: [e.value for e in x],
+            name="crew_role",
+            create_type=False,
+        ),
         nullable=False,
     )
     shift_start: Mapped[datetime] = mapped_column(

@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { ProtectedRoute } from "@/components/auth/ProtectedRoute"
 import { AdminConsole } from "@/components/admin/AdminConsole"
 
 export const metadata: Metadata = {
@@ -6,5 +7,9 @@ export const metadata: Metadata = {
 }
 
 export default function AdminPage() {
-  return <AdminConsole />
+  return (
+    <ProtectedRoute allowedRoles={["ADMIN"]}>
+      <AdminConsole />
+    </ProtectedRoute>
+  )
 }

@@ -15,7 +15,6 @@ dependencies = [
     "python-jose[cryptography]>=3.3.0",
     "passlib[bcrypt]>=1.7.4",
     "python-multipart>=0.0.6",
-    "redis>=5.0.0",
     "aio-pika>=9.3.0",
     "httpx>=0.26.0",
     "structlog>=24.1.0",
@@ -53,6 +52,7 @@ ignore = ["S101", "S106", "B008", "B011"]
 "tests/*" = ["S101", "S106", "E501", "PLR2004"]
 "alembic/*" = ["S101"]
 "app/models/*" = ["F821", "E402"]
+"app/api/v1/auth.py" = ["PLR2004", "PLR0912", "PLR0915"]
 
 [tool.ruff.format]
 quote-style = "double"

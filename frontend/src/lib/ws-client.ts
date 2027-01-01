@@ -2,6 +2,12 @@
  * WebSocket client aligned with backend `app/api/v1/websocket.py`.
  * Supports topics: `ambulances` and `requests`.
  * Gracefully reports paused/offline state when backend WebSocket is unreachable.
+ *
+ * Token resolution is lazy: the token is re-read from storage on every
+ * (re)connect so that token refresh or page refresh picks up the latest
+ * JWT from the existing authentication system. Connections are never
+ * opened when no token is available, so unauthenticated pages do not
+ * trigger protected WebSocket requests.
  */
 
 export type WsTopic = "ambulances" | "requests"
@@ -44,11 +50,17 @@ function getWsBaseUrl(): string {
   return api.replace(/^http/, "ws").replace(/\/$/, "")
 }
 
+// Resolve the JWT to use for a (re)connect attempt. Prefers an explicitly
+// provided token but always falls back to the freshest value in storage.
+function resolveToken(provided?: string): string | null {
+  if (provided) return provided
+  return getTokenFromStorage()
+}
+
 export function createTopicSocket<T = WsAmbulanceUpdate>(
   options: WsClientOptions<T>
 ): { close: () => void; pause: () => void; resume: () => void } {
   const { topic, onMessage, onStateChange, maxRetries = 3 } = options
-  const token = options.token ?? getTokenFromStorage()
 
   let socket: WebSocket | null = null
   let retries = 0
@@ -61,9 +73,17 @@ export function createTopicSocket<T = WsAmbulanceUpdate>(
   const connect = () => {
     if (closed || paused || typeof window === "undefined") return
 
+    // Resolve token lazily on every attempt so refresh/page-refresh changes
+    // are picked up. Never open a protected connection without a token.
+    const token = resolveToken(options.token)
+    if (!token) {
+      notify("offline")
+      return
+    }
+
     notify(retries === 0 ? "connecting" : "reconnecting")
     const params = new URLSearchParams({ topic })
-    if (token) params.set("token", token)
+    params.set("token", token)
     const url = `${getWsBaseUrl()}/ws?${params.toString()}`
 
     try {

@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { ProtectedRoute } from "@/components/auth/ProtectedRoute"
 import { DispatcherConsole } from "@/components/dispatcher/DispatcherConsole"
 
 export const metadata: Metadata = {
@@ -6,5 +7,9 @@ export const metadata: Metadata = {
 }
 
 export default function DispatchPage() {
-  return <DispatcherConsole />
+  return (
+    <ProtectedRoute allowedRoles={["DISPATCHER"]}>
+      <DispatcherConsole />
+    </ProtectedRoute>
+  )
 }
