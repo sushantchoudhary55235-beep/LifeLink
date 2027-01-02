@@ -1,16 +1,15 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
+import { useLiveGps } from "@/hooks/useLiveGps"
 import {
   fetchDriverAssignments,
   acceptAssignment,
   updateJourneyStatus,
   declineAssignment,
   fetchAmbulanceLocation,
-  publishDriverLocation,
   type DriverAssignment,
 } from "@/lib/driver-api"
-import { requestRealGpsPermission, watchRealGps, clearRealGpsWatch } from "@/lib/real-gps"
 import { getAccessToken } from "@/lib/auth"
 import { createTopicSocket, type WsConnectionState, type WsAmbulanceUpdate } from "@/lib/ws-client"
 import { Button } from "@/components/ui/Button"
@@ -43,12 +42,9 @@ export function LiveDriverWorkspace() {
   } | null>(null)
   const [wsState, setWsState] = useState<WsConnectionState>("connecting")
   const [realGpsActive, setRealGpsActive] = useState(false)
-  const [realGpsError, setRealGpsError] = useState<string | null>(null)
-  const [realGpsStatus, setRealGpsStatus] = useState<string | null>(null)
 
   const socketRef = useRef<{ close: () => void; pause: () => void; resume: () => void } | null>(null)
   const pollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
-  const realGpsWatchRef = useRef<number | null>(null)
 
   const loadAssignments = useCallback(async () => {
     setLoading(true)
@@ -67,7 +63,26 @@ export function LiveDriverWorkspace() {
     loadAssignments()
   }, [loadAssignments])
 
-  const ambulanceId = assignments.length > 0 ? assignments[0].ambulance_id : null
+ const activeAssignment =
+  assignments.find(
+    (a) =>
+      a.request_status === "enroute_scene" ||
+      a.request_status === "on_scene" ||
+      a.request_status === "transporting"
+  ) ?? assignments[0]
+
+  const ambulanceId = activeAssignment?.ambulance_id ?? null
+  const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8765"
+
+  const {
+    status: gpsStatus,
+    error: gpsError,
+    lastCoords,
+  } = useLiveGps({
+    apiBase,
+    ambulanceId,
+    enabled: realGpsActive,
+  })
 
   // WebSocket updates for the assigned ambulance location
   useEffect(() => {
@@ -180,68 +195,6 @@ export function LiveDriverWorkspace() {
   }, [loadAssignments])
 
   const assignment = assignments.length > 0 ? assignments[0] : null
-
-  const stopRealGps = useCallback(() => {
-    clearRealGpsWatch(realGpsWatchRef.current)
-    realGpsWatchRef.current = null
-    setRealGpsActive(false)
-    setRealGpsStatus("GPS tracking stopped.")
-  }, [])
-
-  const startRealGps = useCallback(async () => {
-    setRealGpsError(null)
-    setRealGpsStatus(null)
-    if (!ambulanceId) {
-      setRealGpsError("No ambulance assigned.")
-      return
-    }
-    const granted = await requestRealGpsPermission()
-    if (!granted) {
-      setRealGpsError("Location permission denied or unavailable.")
-      return
-    }
-    const watchId = watchRealGps(
-      async (pos) => {
-        try {
-          await publishDriverLocation({ lng: pos.lng, lat: pos.lat, timestamp: pos.timestamp })
-          setLocation({
-            lng: pos.lng,
-            lat: pos.lat,
-            updatedAt: new Date(pos.timestamp).toISOString(),
-            isSimulating: false,
-          })
-          setRealGpsStatus("REAL GPS — publishing live location")
-        } catch (e) {
-          setRealGpsError(e instanceof Error ? e.message : "Failed to publish location")
-        }
-      },
-      (err) => {
-        setRealGpsError(
-          err.code === 1
-            ? "Location permission denied."
-            : err.code === 2
-              ? "GPS position unavailable."
-              : "GPS request timed out."
-        )
-        stopRealGps()
-      }
-    )
-    if (watchId === null) {
-      setRealGpsError("Geolocation is not supported by this browser.")
-      return
-    }
-    realGpsWatchRef.current = watchId
-    setRealGpsActive(true)
-    setRealGpsStatus("REAL GPS — tracking started")
-  }, [ambulanceId, stopRealGps])
-
-  // Stop real GPS on unmount.
-  useEffect(() => {
-    return () => {
-      clearRealGpsWatch(realGpsWatchRef.current)
-      realGpsWatchRef.current = null
-    }
-  }, [])
 
   return (
     <div className="space-y-4">
@@ -406,7 +359,7 @@ export function LiveDriverWorkspace() {
                 variant="teal"
                 size="sm"
                 disabled={realGpsActive || !ambulanceId}
-                onClick={startRealGps}
+                onClick={() => setRealGpsActive(true)}
               >
                 Start GPS Tracking
               </Button>
@@ -414,27 +367,28 @@ export function LiveDriverWorkspace() {
                 variant="secondary"
                 size="sm"
                 disabled={!realGpsActive}
-                onClick={stopRealGps}
+                onClick={() => setRealGpsActive(false)}
               >
                 Stop GPS Tracking
               </Button>
             </div>
-            {realGpsError && (
-              <AlertBanner tone="warning" title="GPS error" description={realGpsError} />
+            {gpsError && (
+              <AlertBanner tone="warning" title="GPS error" description={gpsError} />
             )}
-            {realGpsStatus && (
-              <div className="text-[11px] text-teal-700 bg-teal-50 border border-teal-200 rounded px-2 py-1">
-                {realGpsStatus}
-              </div>
-            )}
+            <div className="text-[11px] text-teal-700 bg-teal-50 border border-teal-200 rounded px-2 py-1">
+              REAL GPS hook status: <strong>{gpsStatus}</strong>
+              {lastCoords
+                ? ` (${lastCoords.lat.toFixed(6)}, ${lastCoords.lng.toFixed(6)})`
+                : ""}
+            </div>
             <div className="text-xs text-ink-secondary space-y-1">
               <p>
                 <span className="font-semibold text-navy">Longitude:</span>{" "}
-                {location?.lng?.toFixed(6) ?? "N/A"}
+                {(lastCoords?.lng ?? location?.lng)?.toFixed(6) ?? "N/A"}
               </p>
               <p>
                 <span className="font-semibold text-navy">Latitude:</span>{" "}
-                {location?.lat?.toFixed(6) ?? "N/A"}
+                {(lastCoords?.lat ?? location?.lat)?.toFixed(6) ?? "N/A"}
               </p>
               <p>
                 <span className="font-semibold text-navy">Updated:</span>{" "}
@@ -442,10 +396,14 @@ export function LiveDriverWorkspace() {
               </p>
               <p>
                 <span className="font-semibold text-navy">Simulating:</span>{" "}
-                {location?.isSimulating ? "Yes (SIMULATED GPS)" : "No"}
+                {realGpsActive && gpsStatus === "live"
+                  ? "No (REAL GPS)"
+                  : location?.isSimulating
+                    ? "Yes (SIMULATED GPS)"
+                    : "No"}
               </p>
             </div>
-            {location?.isSimulating && (
+            {!(realGpsActive && gpsStatus === "live") && location?.isSimulating && (
               <>
                 <div className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1">
                   SIMULATED GPS — backend-controlled movement, not real vehicle

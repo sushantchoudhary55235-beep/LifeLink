@@ -1,5 +1,6 @@
 "use client"
 
+import OtpLoginCard from "@/components/OtpLoginCard"
 import { Suspense, useEffect, useState } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
@@ -189,11 +190,26 @@ function LoginForm({ selectedRole, onBack }: { selectedRole: RoleKey; onBack: ()
 
         {error && <AlertBanner tone="error" title={errorTitle} description={error} />}
 
-        <Button type="submit" variant="primary" size="lg" fullWidth loading={loading} disabled={loading}>
+       <Button type="submit" variant="primary" size="lg" fullWidth loading={loading} disabled={loading}>
           Sign in
           <ArrowRight className="h-4 w-4" aria-hidden="true" />
         </Button>
       </form>
+
+      {(selectedRole === "PATIENT" || selectedRole === "EMT") && (
+        <div className="pt-4 border-t border-border">
+          <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted text-center mb-3">
+            Or sign in with Demo OTP
+          </p>
+          <OtpLoginCard
+            defaultRole={selectedRole === "EMT" ? "driver" : "patient"}
+            onSuccess={(data) => {
+              const target = resolvePostLoginPath(data.role, nextPath)
+              window.location.href = target
+            }}
+          />
+        </div>
+      )}
     </div>
   )
 }

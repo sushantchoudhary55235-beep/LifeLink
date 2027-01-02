@@ -72,6 +72,13 @@ class Settings(BaseSettings):
 
     # Prototype staff registration auto-approval (disabled in production)
     AUTO_APPROVE_STAFF_REGISTRATION: bool = True
+    # Demo OTP delivery toggle (avoids SMS/DLT billing during buildathon demos)
+    DEMO_OTP_MODE: bool = Field(
+        default=True,
+        description="Return generated OTP in auth response when true",
+    )
+
+    # Email (optional; verification emails require these to be set)
 
     # Email (optional; verification emails require these to be set)
     SMTP_HOST: str | None = None

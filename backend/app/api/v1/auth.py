@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import time
 import hashlib
 import hmac
 import logging
@@ -81,6 +82,115 @@ def _phone_valid(phone: str) -> bool:
 _LOCKOUT_THRESHOLD = 5
 
 
+
+_OTP_STORE: dict[str, dict[str, object]] = {}
+_OTP_TTL_SECONDS = 300
+_OTP_MAX_ATTEMPTS = 5
+
+
+class SendOtpRequest(BaseModel):
+    phone: str = Field(..., min_length=8, max_length=20)
+    role: str = Field(default="patient")
+
+
+class VerifyOtpRequest(BaseModel):
+    phone: str = Field(..., min_length=8, max_length=20)
+    otp: str = Field(..., min_length=4, max_length=8)
+    role: str = Field(default="patient")
+
+
+@router.post("/auth/send-otp", tags=["auth"])
+async def send_otp(body: SendOtpRequest) -> dict[str, object]:
+    phone = _normalize_phone(body.phone)
+    if not _phone_valid(phone):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Enter a valid phone number with country code (E.164 format).",
+        )
+
+    code = f"{secrets.randbelow(900000) + 100000}"
+    _OTP_STORE[phone] = {
+        "code": code,
+        "expires_at": time.monotonic() + _OTP_TTL_SECONDS,
+        "attempts": 0,
+    }
+
+    payload: dict[str, object] = {
+        "status": "otp_sent",
+        "phone": phone,
+        "expires_in": _OTP_TTL_SECONDS,
+    }
+    if settings.DEMO_OTP_MODE:
+        payload["demo_otp"] = code
+    return payload
+
+
+@router.post("/auth/verify-otp", tags=["auth"])
+async def verify_otp(
+    body: VerifyOtpRequest,
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    phone = _normalize_phone(body.phone)
+    record = _OTP_STORE.get(phone)
+    now_mono = time.monotonic()
+
+    if record is None or now_mono > float(record["expires_at"]):
+        _OTP_STORE.pop(phone, None)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="OTP expired. Request a new one.",
+        )
+
+    attempts = int(record["attempts"])
+    if attempts >= _OTP_MAX_ATTEMPTS:
+        _OTP_STORE.pop(phone, None)
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many OTP attempts.",
+        )
+
+    record["attempts"] = attempts + 1
+    if not hmac.compare_digest(str(record["code"]), body.otp.strip()):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid OTP.",
+        )
+
+    _OTP_STORE.pop(phone, None)
+
+    phone_hash = hashlib.sha256(phone.encode()).hexdigest()
+    result = await session.execute(
+        select(User).where(
+            (User.phone == phone) | (User.phone_hash == phone_hash),
+            User.deleted_at.is_(None),
+        )
+    )
+    user = result.scalar_one_or_none()
+
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No account found for this phone number. Register or use guest session.",
+        )
+
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account is not active.",
+        )
+
+    user.last_login_at = datetime.now(UTC)
+    await session.commit()
+
+    expires_in = settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
+    return {
+        "access_token": create_access_token(str(user.id), user.role.value),
+        "refresh_token": create_refresh_token(str(user.id)),
+        "token_type": "Bearer",
+        "expires_in": expires_in,
+        "role": user.role.value,
+        "phone": phone,
+    }
 
 
 

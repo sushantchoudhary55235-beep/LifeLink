@@ -28,6 +28,7 @@ from app.schemas.ambulance import (
 )
 from app.services.audit_service import get_latest_audit_hash, log_audit_event
 from app.services.request_service import _build_point
+from app.services.gps_fallback import record_gps_update, resolve_tracking_payload
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +72,13 @@ def _location_coords(
 def _to_response(ambulance: Ambulance) -> AmbulanceResponse:
     """Map an Ambulance model to the public response schema."""
     location_lng, location_lat = _location_coords(ambulance.location)
+    resolved = resolve_tracking_payload(
+        ambulance_id=str(ambulance.id),
+        fallback_lat=location_lat if location_lat is not None else 0.0,
+        fallback_lng=location_lng if location_lng is not None else 0.0,
+    )
+    location_lat = float(resolved["lat"])
+    location_lng = float(resolved["lng"])
     return AmbulanceResponse(
         id=ambulance.id,
         vehicle_id=ambulance.vehicle_id,
@@ -283,6 +291,13 @@ async def update_ambulance(  # noqa: PLR0912, PLR0915
             lat = current_lat
         ambulance.location = _build_point(lng, lat)
         ambulance.location_updated_at = datetime.now(UTC)
+        source = getattr(body, "source", "simulated") or "simulated"
+        record_gps_update(
+            ambulance_id=str(ambulance.id),
+            lat=lat,
+            lng=lng,
+            source="real" if str(source).lower() == "real" else "simulated",
+        )
 
     # Status transition
     if body.status is not None:
